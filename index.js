@@ -90715,13 +90715,16 @@ async function generateNovelAIImage({ prompt: link, width: Xwidth, height: Xheig
   const baseModel = resolveNovelAIModel(extension_settings66[extensionName].novelaimode);
   const isMediumEffort = baseModel === "nai-diffusion-5-full" && extension_settings66[extensionName].novelai_v5_effort === "medium";
   const actualModel = isMediumEffort ? "nai-diffusion-5-full-medium" : baseModel;
-  // Request-model fix (v3.2.9): the name sent to the endpoint must be exactly
-  // what the user selected. goodapi's model is literally named "NovelAI-V4.5";
-  // sending the normalized "nai-diffusion-4-5-full" makes goodapi return
-  // model_not_found. Internal logic above still uses the resolved 4-5-full
-  // model (presets, UCP, sampler magic, validation) - only the wire name
-  // stays literal.
-  const requestModel = isMediumEffort ? actualModel : extension_settings66[extensionName].novelaimode;
+  // Request-model fix (v3.2.9/v3.2.10): the name sent to the endpoint must
+  // match what that endpoint calls the model. goodapi's model is literally
+  // named "NovelAI-V4.5" - sending "nai-diffusion-4-5-full" makes goodapi
+  // return model_not_found. NAI-native endpoints (dangao / official NAI)
+  // want the resolved name instead. Internal logic above still uses the
+  // resolved 4-5-full model (presets, UCP, sampler magic, validation) -
+  // only the wire name differs per endpoint.
+  const otherSiteForModel = String(extension_settings66[extensionName].novelaiOtherSite || "");
+  const isGoodApiSite = /goodapi/i.test(otherSiteForModel);
+  const requestModel = isMediumEffort ? actualModel : (isGoodApiSite ? NOVELAI_V45_ALIAS : actualModel);
   const isNAI3 = baseModel === "nai-diffusion-3";
   const isNAI45 = isNovelAIV45Model(baseModel);
   const isNAI5 = String(baseModel || "").includes("nai-diffusion-5");
@@ -90849,6 +90852,7 @@ async function generateNovelAIImage({ prompt: link, width: Xwidth, height: Xheig
   }
   try {
     let re = "";
+    let directImageUrl = "";
     if (!taskQueue.isTaskInQueue(taskId)) {
       addLog("\u6B63\u5F0F\u8BF7\u6C42\u524D\u68C0\u6D4B\u5230\u4EFB\u52A1\u5DF2\u88AB\u53D6\u6D88\u3002");
       throw new Error("\u4EFB\u52A1\u5DF2\u53D6\u6D88");
@@ -90934,6 +90938,41 @@ async function generateNovelAIImage({ prompt: link, width: Xwidth, height: Xheig
         addLog("JSON \u89E3\u6790\u5931\u8D25\uFF0C\u5C1D\u8BD5\u4F5C\u4E3A\u539F\u59CB Base64 \u6570\u636E\u5904\u7406\u3002");
         re = data;
       }
+    } else if (isGoodApiSite) {
+      // goodapi / NewAPI branch (v3.2.10): the NAI-native body uses "input"
+      // instead of "prompt", so NewAPI rejects it with 400 "请提供 prompt".
+      // Send OpenAI format to /v1/images/generations and ask for b64_json
+      // so no second fetch (CORS) is needed to get the image bytes.
+      const Authorization = "Bearer " + access_token;
+      let goodApiBase = String(extension_settings66[extensionName].novelaiOtherSite || "").replace(/\/+$/, "");
+      let genUrl;
+      if (goodApiBase.endsWith("/v1/images/generations")) genUrl = goodApiBase;
+      else if (goodApiBase.endsWith("/ai/generate-image")) genUrl = goodApiBase.replace(/\/ai\/generate-image$/, "/v1/images/generations");
+      else if (goodApiBase.endsWith("/v1")) genUrl = goodApiBase + "/images/generations";
+      else genUrl = goodApiBase + "/v1/images/generations";
+      const openAiBody = { model: NOVELAI_V45_ALIAS, prompt: prompt2, size: `${preset_data.width}x${preset_data.height}`, n: 1, response_format: "b64_json" };
+      addLog(`[NovelAI] goodapi OpenAI 格式请求: ${genUrl} 模型 ${NOVELAI_V45_ALIAS} 尺寸 ${openAiBody.size}`);
+      const goodApiResp = await fetch(genUrl, { method: "POST", headers: getDirectHeaders3("application/json", Authorization), body: JSON.stringify(openAiBody), signal: abortController.signal });
+      if (!goodApiResp.ok) {
+        const goodApiErrText = await goodApiResp.text();
+        throw new Error(`生成失败: ${goodApiErrText}`);
+      }
+      const goodApiJson = await goodApiResp.json();
+      const firstItem = goodApiJson && goodApiJson.data && goodApiJson.data[0];
+      if (firstItem && firstItem.b64_json) {
+        re = firstItem.b64_json;
+      } else if (firstItem && firstItem.url) {
+        try {
+          const imgResp = await fetch(firstItem.url, { signal: abortController.signal });
+          if (!imgResp.ok) throw new Error(`图片下载失败: ${imgResp.status}`);
+          re = arrayBufferToBase64(await imgResp.arrayBuffer());
+        } catch (urlErr) {
+          addLog(`[NovelAI] goodapi 返回的是图片链接且无法直接下载 (${urlErr.message})，改用链接直出`);
+          directImageUrl = firstItem.url;
+        }
+      } else {
+        throw new Error("goodapi 未返回图片数据");
+      }
     } else {
       const Authorization = "Bearer " + access_token;
       let data11 = { "input": prompt2, "model": requestModel, "action": "generate", "parameters": payload, "use_new_shared_trial": true };
@@ -90961,10 +91000,10 @@ async function generateNovelAIImage({ prompt: link, width: Xwidth, height: Xheig
         workingNovelAIUrlCache.set(`${rawOtherSite}|/ai/generate-image`, response._verifiedCandidateUrl);
       }
     }
-    if (!re) {
+    if (!re && !directImageUrl) {
       throw new Error("\u672A\u80FD\u4ECEAPI\u54CD\u5E94\u4E2D\u63D0\u53D6\u56FE\u50CF\u6570\u636E\u3002");
     }
-    let imageUrl = "data:image/png;base64," + re;
+    let imageUrl = directImageUrl || ("data:image/png;base64," + re);
     const duration = ((Date.now() - startTime) / 1e3).toFixed(1);
     addLog(`\u56FE\u50CF\u5DF2\u6210\u529F\u83B7\u53D6\u5E76\u683C\u5F0F\u5316\u4E3A data URL (\u8017\u65F6 ${duration} \u79D2)\u3002`);
     taskQueue.completeTask(taskId, true);
