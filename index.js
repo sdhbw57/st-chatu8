@@ -2328,6 +2328,20 @@ var init_config = __esm({
     init_defaultToolCallConfig();
     extensionName = "st-chatu8";
     extensionFolderPath = `scripts/extensions/third-party/${extensionName}`;
+    // Folder-name fix (v3.2.8): the repo/folder may not be named st-chatu8
+    // (e.g. installed from sdhbw57/chanjian -> folder "chanjian"), and the
+    // hardcoded path above then 404s on jszip.min.js etc. and kills the whole
+    // extension load. SillyTavern loads extension JS via dynamic import(),
+    // so import.meta.url is this file's own URL - derive the real folder
+    // from it; fall back to the hardcoded name if that fails.
+    try {
+      const selfUrl = typeof import.meta !== "undefined" && import.meta.url ? String(import.meta.url) : "";
+      const folderMatch = selfUrl.match(/\/scripts\/extensions\/third-party\/([^\/]+)\/index\.js(?:[?#].*)?$/);
+      if (folderMatch && folderMatch[1]) {
+        extensionFolderPath = `scripts/extensions/third-party/${folderMatch[1]}`;
+      }
+    } catch (e) {
+    }
     EventType = {
       GENERATE_IMAGE_REQUEST: "generate-image-request",
       GENERATE_IMAGE_RESPONSE: "generate-image-response"
@@ -83747,7 +83761,7 @@ function initAiAssistant(modal) {
       return;
     }
     const chatBody = dom.chatBody;
-    const icon = '<img src="/scripts/extensions/third-party/st-chatu8/html/settings/\u667A\u7ED8\u59EC\u5934\u50CF.png" alt="\u667A\u7ED8\u59EC" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; image-rendering: -webkit-optimize-contrast; image-rendering: crisp-edges;">';
+    const icon = `<img src="/${extensionFolderPath}/html/settings/\u667A\u7ED8\u59EC\u5934\u50CF.png" alt="\u667A\u7ED8\u59EC" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; image-rendering: -webkit-optimize-contrast; image-rendering: crisp-edges;"">`;
     const messageHtml = `
             <div class="st-chatu8-ai-msg system-msg">
                 <div class="msg-avatar">${icon}</div>
@@ -90701,6 +90715,13 @@ async function generateNovelAIImage({ prompt: link, width: Xwidth, height: Xheig
   const baseModel = resolveNovelAIModel(extension_settings66[extensionName].novelaimode);
   const isMediumEffort = baseModel === "nai-diffusion-5-full" && extension_settings66[extensionName].novelai_v5_effort === "medium";
   const actualModel = isMediumEffort ? "nai-diffusion-5-full-medium" : baseModel;
+  // Request-model fix (v3.2.9): the name sent to the endpoint must be exactly
+  // what the user selected. goodapi's model is literally named "NovelAI-V4.5";
+  // sending the normalized "nai-diffusion-4-5-full" makes goodapi return
+  // model_not_found. Internal logic above still uses the resolved 4-5-full
+  // model (presets, UCP, sampler magic, validation) - only the wire name
+  // stays literal.
+  const requestModel = isMediumEffort ? actualModel : extension_settings66[extensionName].novelaimode;
   const isNAI3 = baseModel === "nai-diffusion-3";
   const isNAI45 = isNovelAIV45Model(baseModel);
   const isNAI5 = String(baseModel || "").includes("nai-diffusion-5");
@@ -90889,7 +90910,7 @@ async function generateNovelAIImage({ prompt: link, width: Xwidth, height: Xheig
           console.warn(`Could not parse JSON from /api/secrets/write. Response was: "${responseText}". Continuing without rotating key.`);
         }
       }
-      const tavernAIPayload = { prompt: prompt2, model: actualModel, sampler: preset_data.sampler, scheduler: preset_data.noise_schedule, steps: preset_data.steps, scale: preset_data.scale, width: preset_data.width, height: preset_data.height, negative_prompt: preset_data.negative_prompt, decrisper: preset_data.dynamic_thresholding, variety_boost: preset_data.skip_cfg_above_sigma, sm: preset_data.sm, sm_dyn: preset_data.sm_dyn, seed: preset_data.seed };
+      const tavernAIPayload = { prompt: prompt2, model: requestModel, sampler: preset_data.sampler, scheduler: preset_data.noise_schedule, steps: preset_data.steps, scale: preset_data.scale, width: preset_data.width, height: preset_data.height, negative_prompt: preset_data.negative_prompt, decrisper: preset_data.dynamic_thresholding, variety_boost: preset_data.skip_cfg_above_sigma, sm: preset_data.sm, sm_dyn: preset_data.sm_dyn, seed: preset_data.seed };
       if (actualModel.includes("nai-diffusion-5")) {
         tavernAIPayload.tag_hint_uc_preset = preset_data.tag_hint_uc_preset;
         tavernAIPayload.tag_hint_qt = preset_data.tag_hint_qt;
@@ -90915,7 +90936,7 @@ async function generateNovelAIImage({ prompt: link, width: Xwidth, height: Xheig
       }
     } else {
       const Authorization = "Bearer " + access_token;
-      let data11 = { "input": prompt2, "model": actualModel, "action": "generate", "parameters": payload, "use_new_shared_trial": true };
+      let data11 = { "input": prompt2, "model": requestModel, "action": "generate", "parameters": payload, "use_new_shared_trial": true };
       console.log("data11:", data11);
       const { candidates, rawOtherSite } = getNovelAICandidateUrls("/ai/generate-image");
       const response = await postNovelAIWithFallback({
