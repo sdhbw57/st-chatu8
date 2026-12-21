@@ -2509,6 +2509,7 @@ var init_config = __esm({
       st_chatu8_sd_auth: "",
       comfyuiUrl: "http://localhost:8188",
       comfyui_max_concurrency: 10,
+      goodapi_max_concurrency: 3,
       comfyui_timeout: 1800,
       // RunningHub 配置
       runninghub_apiKey: "",
@@ -90336,6 +90337,10 @@ async function generateNovelAIImage({ prompt: link, width: Xwidth, height: Xheig
   // goodapi 并行 3 张：novelaiOtherSite 含 goodapi 时走并发锁，其余仍走串行锁
   useGoodApiLock = /goodapi/i.test(String(extension_settings66[extensionName]?.novelaiOtherSite || ""));
   if (useGoodApiLock) {
+    const _goodapiMax = parseInt(extension_settings66[extensionName]?.goodapi_max_concurrency, 10);
+    if (!isNaN(_goodapiMax) && _goodapiMax > 0) {
+      goodapiConcurrencyLock.setMaxConcurrency(_goodapiMax);
+    }
     await acquireGoodApiLock(taskId, abortController.signal);
   } else {
     await acquireSerialLock(taskId, abortController.signal);
@@ -118744,7 +118749,7 @@ async function initUI({ check_update: check_update2 }) {
       settings2.theme_id = "\u9ED8\u8BA4-\u767D\u5929";
     }
     applyTheme(settings2.themes[settings2.theme_id]);
-    const mainKeys = ["scriptEnabled", "helpTipsEnabled", "disablePluginToast", "newlineFixEnabled", "mode", "client", "displayMode", "heavyFrontendMode", "insertOriginalText", "dbclike", "collapseImage", "zidongdianji", "zidongdianji2", "longPressToEdit", "clickToPreview", "startTag", "endTag", "cache", "sdUrl", "st_chatu8_sd_auth", "comfyuiUrl", "comfyui_max_concurrency", "comfyui_timeout", "novelaiApi", "novelaisite", "novelaiOtherSite", "enableCloudQueue", "cloudQueueUrl", "cloudQueueGreeting", "showQueueGreeting", "novelaimode", "novelai_v5_effort", "novelai_sampler", "Schedule", "novelai_v5_schedule", "nai3Scale", "cfg_rescale", "AI_use_coords", "sm", "dyn", "nai3Variety", "nai3Deceisp", "sd_cwidth", "sd_cheight", "sd_csteps", "sd_cseed", "sdCfgScale", "restoreFaces", "novelai_width", "novelai_height", "novelai_steps", "novelai_seed", "nai3VibeTransfer", "enableVibeGroupTransfer", "randomVibeGroup", "normalizeRefStrength", "InformationExtracted", "ReferenceStrength", "nai3CharRef", "nai5PreciseCharRef", "nai3StylePerception", "comfyui_width", "comfyui_height", "comfyui_steps", "comfyui_seed", "cfg_comfyui", "worker", "ipa", "c_fenwei", "c_xijie", "c_quanzhong", "c_idquanzhong", "AQT_sd", "UCP_sd", "AQT_novelai", "UCP_novelai", "AQT_comfyui", "UCP_comfyui", "addFurryDataset", "sd_cupscale_factor", "sd_chires_fix", "sd_chires_steps", "sd_cdenoising_strength", "sd_cclip_skip", "sd_cadetailer", "worldBookEnabled", "ai_temperature", "ai_top_p", "ai_presence_penalty", "ai_frequency_penalty", "ai_stream", "ai_private", "ai_token", "vocabulary_search_startswith", "vocabulary_search_limit", "vocabulary_search_sort", "enablePregen", "autoLLMImageGen", "randomYushe", "aiAutonomousResolution", "videoChannel", "imageAlignment", "imageSizeScale", "imageGenInterval", "translation_system_prompt", "ai_test_system", "ai_test_user", "ai_test_output", "jiuguanchucun", "vibeJiuguanchucun", "convertToJpegStorage", "weilin_lora_fix"];
+    const mainKeys = ["scriptEnabled", "helpTipsEnabled", "disablePluginToast", "newlineFixEnabled", "mode", "client", "displayMode", "heavyFrontendMode", "insertOriginalText", "dbclike", "collapseImage", "zidongdianji", "zidongdianji2", "longPressToEdit", "clickToPreview", "startTag", "endTag", "cache", "sdUrl", "st_chatu8_sd_auth", "comfyuiUrl", "comfyui_max_concurrency", "goodapi_max_concurrency", "comfyui_timeout", "novelaiApi", "novelaisite", "novelaiOtherSite", "enableCloudQueue", "cloudQueueUrl", "cloudQueueGreeting", "showQueueGreeting", "novelaimode", "novelai_v5_effort", "novelai_sampler", "Schedule", "novelai_v5_schedule", "nai3Scale", "cfg_rescale", "AI_use_coords", "sm", "dyn", "nai3Variety", "nai3Deceisp", "sd_cwidth", "sd_cheight", "sd_csteps", "sd_cseed", "sdCfgScale", "restoreFaces", "novelai_width", "novelai_height", "novelai_steps", "novelai_seed", "nai3VibeTransfer", "enableVibeGroupTransfer", "randomVibeGroup", "normalizeRefStrength", "InformationExtracted", "ReferenceStrength", "nai3CharRef", "nai5PreciseCharRef", "nai3StylePerception", "comfyui_width", "comfyui_height", "comfyui_steps", "comfyui_seed", "cfg_comfyui", "worker", "ipa", "c_fenwei", "c_xijie", "c_quanzhong", "c_idquanzhong", "AQT_sd", "UCP_sd", "AQT_novelai", "UCP_novelai", "AQT_comfyui", "UCP_comfyui", "addFurryDataset", "sd_cupscale_factor", "sd_chires_fix", "sd_chires_steps", "sd_cdenoising_strength", "sd_cclip_skip", "sd_cadetailer", "worldBookEnabled", "ai_temperature", "ai_top_p", "ai_presence_penalty", "ai_frequency_penalty", "ai_stream", "ai_private", "ai_token", "vocabulary_search_startswith", "vocabulary_search_limit", "vocabulary_search_sort", "enablePregen", "autoLLMImageGen", "randomYushe", "aiAutonomousResolution", "videoChannel", "imageAlignment", "imageSizeScale", "imageGenInterval", "translation_system_prompt", "ai_test_system", "ai_test_user", "ai_test_output", "jiuguanchucun", "vibeJiuguanchucun", "convertToJpegStorage", "weilin_lora_fix"];
     mainKeys.forEach((key) => {
       const element = document.getElementById(key);
       if (element) {
@@ -118757,6 +118762,9 @@ async function initUI({ check_update: check_update2 }) {
     });
     if (settings2.comfyui_max_concurrency) {
       comfyuiConcurrencyLock.setMaxConcurrency(settings2.comfyui_max_concurrency);
+    }
+    if (settings2.goodapi_max_concurrency) {
+      goodapiConcurrencyLock.setMaxConcurrency(settings2.goodapi_max_concurrency);
     }
     if (settings2.novelaimode) {
       loadModelConfigIntoUI(settings2.novelaimode);
@@ -119891,6 +119899,12 @@ async function initUI({ check_update: check_update2 }) {
           const parsedMax = parseInt(value, 10);
           if (!isNaN(parsedMax) && parsedMax > 0) {
             comfyuiConcurrencyLock.setMaxConcurrency(parsedMax);
+          }
+        }
+        if (settingKey === "goodapi_max_concurrency") {
+          const parsedMax = parseInt(value, 10);
+          if (!isNaN(parsedMax) && parsedMax > 0) {
+            goodapiConcurrencyLock.setMaxConcurrency(parsedMax);
           }
         }
         if (settingKey === "imageAlignment" || settingKey === "imageSizeScale") {
