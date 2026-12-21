@@ -9206,6 +9206,15 @@ function acquireComfyUILock(taskId, signal = null) {
 function releaseComfyUILock(taskId) {
   comfyuiConcurrencyLock.release(taskId);
 }
+function acquireGoodApiLock(taskId, signal = null) {
+  return goodapiConcurrencyLock.acquire(taskId, signal);
+}
+function releaseGoodApiLock(taskId) {
+  goodapiConcurrencyLock.release(taskId);
+}
+function cancelGoodApiLock(taskId) {
+  goodapiConcurrencyLock.remove(taskId);
+}
 function cancelComfyUILock(taskId) {
   comfyuiConcurrencyLock.remove(taskId);
 }
@@ -10289,7 +10298,7 @@ function normalizePromptTag(tag) {
   const substituted = safeSubstituteParams(tag);
   return substituted.trim().replaceAll("\r", "").replaceAll("\n", "").replaceAll("\u300A", "<").replaceAll("\u300B", ">").replace(/，/g, ",").replace(/；/g, ";").replace(/：/g, ":");
 }
-var REFERENCE_PIXEL_COUNT, SIGMA_MAGIC_NUMBER, SIGMA_MAGIC_NUMBER_V4_5, LOG_RETENTION_MS, MAX_PERSISTED_LOG_SESSIONS, MAX_LOG_STORE_CHARS, LOG_ROLLING_TRIM_TARGET, logPersistenceStatePromise, logWriteQueue, _logInitialized, _pendingLogBuffer, _persistDebounceTimer, LOG_PERSIST_DEBOUNCE_MS, LOG_PERSIST_MAX_WAIT_MS, _persistFirstRequestTime, _expiredLogCleanupRunning, _expiredLogCleanupBudgetRemaining, REFERENCE_IMAGE_BUCKETS, SerialLockManager, serialLock, ComfyUIConcurrencyManager, comfyuiConcurrencyLock, _logDomUpdateTimer, _logDomLastUpdate, MAX_MACRO_CACHE_ENTRIES, macroSubstitutionCache;
+var REFERENCE_PIXEL_COUNT, SIGMA_MAGIC_NUMBER, SIGMA_MAGIC_NUMBER_V4_5, LOG_RETENTION_MS, MAX_PERSISTED_LOG_SESSIONS, MAX_LOG_STORE_CHARS, LOG_ROLLING_TRIM_TARGET, logPersistenceStatePromise, logWriteQueue, _logInitialized, _pendingLogBuffer, _persistDebounceTimer, LOG_PERSIST_DEBOUNCE_MS, LOG_PERSIST_MAX_WAIT_MS, _persistFirstRequestTime, _expiredLogCleanupRunning, _expiredLogCleanupBudgetRemaining, REFERENCE_IMAGE_BUCKETS, SerialLockManager, serialLock, ComfyUIConcurrencyManager, comfyuiConcurrencyLock, goodapiConcurrencyLock, _logDomUpdateTimer, _logDomLastUpdate, MAX_MACRO_CACHE_ENTRIES, macroSubstitutionCache;
 var init_utils = __esm({
   "utils/utils.js"() {
     init_config();
@@ -10548,6 +10557,7 @@ var init_utils = __esm({
       }
     };
     comfyuiConcurrencyLock = new ComfyUIConcurrencyManager(10);
+    goodapiConcurrencyLock = new ComfyUIConcurrencyManager(3); // goodapi 并行 3 张
     _logDomUpdateTimer = null;
     _logDomLastUpdate = 0;
     MAX_MACRO_CACHE_ENTRIES = 200;
@@ -90321,8 +90331,15 @@ async function generateNovelAIImage({ prompt: link, width: Xwidth, height: Xheig
     }, sec * 1e3);
   };
   let lockAcquired = false;
+  let useGoodApiLock = false;
   let isTaskAborted = false;
-  await acquireSerialLock(taskId, abortController.signal);
+  // goodapi 并行 3 张：novelaiOtherSite 含 goodapi 时走并发锁，其余仍走串行锁
+  useGoodApiLock = /goodapi/i.test(String(extension_settings66[extensionName]?.novelaiOtherSite || ""));
+  if (useGoodApiLock) {
+    await acquireGoodApiLock(taskId, abortController.signal);
+  } else {
+    await acquireSerialLock(taskId, abortController.signal);
+  }
   lockAcquired = true;
   taskQueue.updateStatus(taskId, TaskStatus.RUNNING);
   resetGenerationTimeout(NOVELAI_TIMEOUT_SECONDS);
@@ -91042,8 +91059,12 @@ async function generateNovelAIImage({ prompt: link, width: Xwidth, height: Xheig
       currentCloudQueueInfo = null;
     }
     if (lockAcquired) {
-      const interval = Math.max(0, parseInt(extension_settings66[extensionName]?.imageGenInterval, 10) || 0);
-      releaseSerialLock(taskId, interval);
+      if (useGoodApiLock) {
+        releaseGoodApiLock(taskId);
+      } else {
+        const interval = Math.max(0, parseInt(extension_settings66[extensionName]?.imageGenInterval, 10) || 0);
+        releaseSerialLock(taskId, interval);
+      }
     }
   }
 }
