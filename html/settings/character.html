@@ -480,6 +480,23 @@
             </div>
         </div>
 
+        <!-- 姿势预览图 -->
+        <div class="st-chatu8-settings-section">
+            <h3>姿势预览图</h3>
+            <div class="st-chatu8-field-col" style="display: flex; flex-direction: column; align-items: center;">
+                <div class="st-chatu8-character-photo-container" id="pose_photo_container" style="display: flex; justify-content: center;">
+                    <img id="pose_photo_preview" src="" style="display: none; max-width: 100%; max-height: 300px; border-radius: 8px; object-fit: contain;">
+                    <div class="st-chatu8-image-placeholder" id="pose_photo_placeholder" style="width: 200px; height: 200px; display: flex; align-items: center; justify-content: center; background: var(--SmartThemeBlurTintColor); border-radius: 8px;">
+                        <i class="fa-solid fa-image" style="font-size: 48px; opacity: 0.5;"></i>
+                    </div>
+                </div>
+                <button class="st-chatu8-btn" id="pose_photo_generate" style="margin-top: 10px;" disabled>
+                    <i class="fa-solid fa-image"></i> 生成图片
+                </button>
+                <div style="font-size: 0.85em; color: var(--SmartThemeEmColor); margin-top: 6px;">用当前姿势的提示词生成预览图（自动补全身和人数前缀，不用只发裸片段）。生成失败点按钮可重试。</div>
+            </div>
+        </div>
+
         <!-- 姿势触发测试 -->
         <div class="st-chatu8-settings-section">
             <h3>姿势触发测试</h3>

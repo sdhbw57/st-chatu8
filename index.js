@@ -28765,6 +28765,10 @@ function normalizePoseItem(item, itemKey) {
   if (typeof item.prompt !== "string") item.prompt = "";
   if (typeof item.isNSFW !== "boolean") item.isNSFW = false;
   if (typeof item.bareTrigger !== "boolean") item.bareTrigger = item.isNSFW === true;
+  // 预览图（v3.2.16）：只存 media id 引用，不存 base64；导出文件里也只有 id
+  if (!Array.isArray(item.photoMedia)) item.photoMedia = [];
+  item.photoMedia = item.photoMedia.map((entry) => normalizeMediaEntry(entry, "image")).filter(Boolean).filter((entry, index, items) => items.findIndex((other) => other.id === entry.id) === index);
+  item.selectedPhotoId = item.selectedPhotoId && item.photoMedia.some((entry) => entry.id === item.selectedPhotoId) ? item.selectedPhotoId : item.photoMedia.at(-1)?.id || null;
   return item;
 }
 function normalizePosePack(pack, packKey) {
@@ -31919,6 +31923,7 @@ function setupPoseControls(container) {
   container.find("#pose_import").on("click", importPosePreset);
   container.find("#pose_delete").on("click", deletePosePreset);
   container.find("#pose_test").on("click", testPoseTrigger);
+  container.find("#pose_photo_generate").on("click", handlePosePhotoGenerate);
   container.find("#pose_item_id").on("change", loadPoseItem);
   container.find("#pose_item_new").on("click", createNewPoseItem);
   container.find("#pose_item_delete").on("click", deletePoseItem);
@@ -32086,6 +32091,8 @@ function loadPoseItemData(packId, itemId) {
   if (bareTriggerElement) {
     bareTriggerElement.checked = item ? item.bareTrigger === true : false;
   }
+  loadPosePhoto(item);
+  updatePosePhotoGenerateButton(item);
   debouncedUpdatePoseTokenCounts();
 }
 function createNewPoseItem() {
@@ -32399,6 +32406,9 @@ function bindPoseFieldListeners() {
         }
       });
       $(element).on("input", debouncedUpdatePoseTokenCounts);
+      if (field === "prompt") {
+        $(element).on("input", () => updatePosePhotoGenerateButton());
+      }
     }
   });
   const isNSFWElement = document.getElementById("pose_isNSFW");
@@ -32542,6 +32552,139 @@ function testPoseTrigger() {
   html += `<div><strong>完整替换结果：</strong><div style="word-break: break-all;">${escapeTestHtml(replaced)}</div></div>`;
   contentDiv.innerHTML = html;
   resultDiv.style.display = "block";
+}
+// 姿势预览图（v3.2.16）：姿势管理页给当前姿势生成一张预览图，走插件现有生图管线
+//（eventSource GENERATE_IMAGE_REQUEST，和角色/服装照片生成同一路，尺寸用插件配置）。
+// 提示词不直接发裸片段：片段只有姿势描述，没有主体和取景，裸发会像服装页那样
+// 只剩局部特写；前面补一个最小主体前缀：全身 + 人数。
+let posePhotoGenerating = false;
+const activePosePhotoRequests = new Map();
+function buildPosePhotoPrompt(item) {
+  const fragment = item && typeof item.prompt === "string" ? item.prompt.trim() : "";
+  if (!fragment) return "";
+  const lower = fragment.toLowerCase();
+  const mentionsFemale = /\b(1girl|girl|girls|woman|women|female)\b/.test(lower);
+  const mentionsMale = /\b(1boy|boy|boys|man|men|male)\b/.test(lower);
+  const mentionsCouple = /\b(couple|two (people|adults|women|men|girls|boys))\b/.test(lower);
+  let subjectCount;
+  if (mentionsCouple || (mentionsFemale && mentionsMale)) subjectCount = "2 adults";
+  else if (mentionsFemale || mentionsMale) subjectCount = "1 adult";
+  else subjectCount = item && item.isNSFW === true ? "2 adults" : "1 adult";
+  return `full body, ${subjectCount}, ${fragment}`;
+}
+function updatePosePhotoGenerateButton(currentItem) {
+  const button = document.getElementById("pose_photo_generate");
+  if (!button) return;
+  const settings3 = extension_settings25[extensionName];
+  const item = currentItem !== undefined ? currentItem : settings3.posePresets?.[settings3.posePresetId]?.poses?.[settings3.poseItemId];
+  const prompt = (document.getElementById("pose_prompt")?.value || "").trim();
+  button.disabled = !item || !prompt || posePhotoGenerating;
+}
+async function loadPosePhoto(item) {
+  const photoPreview = document.getElementById("pose_photo_preview");
+  const photoPlaceholder = document.getElementById("pose_photo_placeholder");
+  const media = item && Array.isArray(item.photoMedia) ? item.photoMedia : [];
+  const imageIds = media.map((entry) => entry.id);
+  const selectedIndex = Math.max(0, imageIds.indexOf(item?.selectedPhotoId));
+  const selectedImageId = item?.selectedPhotoId || imageIds[selectedIndex];
+  if (selectedImageId) {
+    try {
+      const imageData = await getConfigImage(selectedImageId);
+      if (imageData && photoPreview && photoPlaceholder) {
+        photoPreview.src = imageData;
+        photoPreview.style.display = "block";
+        photoPlaceholder.style.display = "none";
+        photoPreview.style.cursor = "pointer";
+        photoPreview.onclick = () => showOutfitImageViewer(imageIds, selectedIndex);
+        return;
+      }
+    } catch (error) {
+      console.error("[PosePreset] 加载姿势预览图失败:", error);
+    }
+  }
+  if (photoPreview && photoPlaceholder) {
+    photoPreview.src = "";
+    photoPreview.style.display = "none";
+    photoPlaceholder.style.display = "flex";
+    photoPreview.onclick = null;
+    photoPreview.style.cursor = "default";
+  }
+}
+async function handlePosePhotoGenerate() {
+  const settings3 = extension_settings25[extensionName];
+  const packId = settings3.posePresetId;
+  const pack = settings3.posePresets[packId];
+  const itemId = settings3.poseItemId;
+  const item = pack && pack.poses ? pack.poses[itemId] : null;
+  if (!packId || !pack || !itemId || !item) {
+    toastr.warning("请先选择一个姿势");
+    return;
+  }
+  const fragment = (document.getElementById("pose_prompt")?.value || "").trim() || (item.prompt || "").trim();
+  if (!fragment) {
+    toastr.warning("请先输入提示词片段");
+    return;
+  }
+  const prompt = buildPosePhotoPrompt({ ...item, prompt: fragment });
+  const fileName = `pose_${itemId}_${Date.now()}.png`;
+  const requestId = `pose_photo_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  posePhotoGenerating = true;
+  updatePosePhotoGenerateButton(item);
+  toastr.info("正在生成姿势预览图...", "请稍候", { timeOut: 0, extendedTimeOut: 0 });
+  const handleResponse = async (responseData) => {
+    if (responseData.id !== requestId) {
+      return;
+    }
+    const requestInfo = activePosePhotoRequests.get(requestId);
+    if (requestInfo) {
+      eventSource12.removeListener(EventType.GENERATE_IMAGE_RESPONSE, requestInfo.listener);
+      activePosePhotoRequests.delete(requestId);
+    }
+    toastr.clear();
+    posePhotoGenerating = false;
+    updatePosePhotoGenerateButton();
+    if (responseData.success && responseData.imageData) {
+      try {
+        const imageId = await saveConfigImage(responseData.imageData, {
+          mimeType: "image/png",
+          fileName
+        });
+        const currentPack = settings3.posePresets[packId];
+        const currentItem = currentPack && currentPack.poses ? currentPack.poses[itemId] : null;
+        if (!currentItem) {
+          toastr.warning("姿势已被删除，图片未保存");
+          return;
+        }
+        if (!Array.isArray(currentItem.photoMedia)) currentItem.photoMedia = [];
+        currentItem.photoMedia.push(normalizeMediaEntry({
+          id: imageId,
+          kind: "image",
+          mimeType: "image/png",
+          fileName
+        }, "image"));
+        currentItem.selectedPhotoId = imageId;
+        saveSettingsDebounced17();
+        if (settings3.posePresetId === packId && settings3.poseItemId === itemId) {
+          await loadPosePhoto(currentItem);
+        }
+        toastr.success("姿势预览图生成成功");
+      } catch (error) {
+        console.error("[PosePreset] 保存图片失败:", error);
+        toastr.error("保存图片失败: " + error.message);
+      }
+    } else {
+      toastr.error("图片生成失败: " + (responseData.error || "未知错误") + "，可再点一次重试");
+    }
+  };
+  activePosePhotoRequests.set(requestId, {
+    listener: handleResponse,
+    timestamp: Date.now()
+  });
+  eventSource12.on(EventType.GENERATE_IMAGE_RESPONSE, handleResponse);
+  eventSource12.emit(EventType.GENERATE_IMAGE_REQUEST, {
+    id: requestId,
+    prompt
+  });
 }
 function bindOutfitFieldListeners() {
   const fields = ["nameCN", "nameEN", "upperBody", "upperBodyBack", "fullBody", "fullBodyBack"];
