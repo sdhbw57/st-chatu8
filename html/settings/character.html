@@ -428,6 +428,24 @@
             </div>
         </div>
 
+        <!-- 包内姿势 -->
+        <div class="st-chatu8-settings-section">
+            <h3>包内姿势</h3>
+            <div class="st-chatu8-field">
+                <label for="pose_item_id">当前姿势</label>
+                <div style="display: flex; gap: 10px; align-items: center; min-width: 0; overflow: hidden; flex-wrap: wrap;">
+                    <select id="pose_item_id" class="st-chatu8-select" style="flex: 1; min-width: 0; max-width: 300px;"></select>
+                    <button class="st-chatu8-btn" id="pose_item_new">
+                        <i class="fa-solid fa-plus"></i> 新增姿势
+                    </button>
+                    <button class="st-chatu8-btn" id="pose_item_delete">
+                        <i class="fa-solid fa-trash"></i> 删除姿势
+                    </button>
+                </div>
+            </div>
+            <div style="font-size: 0.85em; color: var(--SmartThemeEmColor); margin-top: 6px;">姿势放在预设包里，触发时在所有包里找姿势名。</div>
+        </div>
+
         <!-- 姿势参数区 -->
         <div class="st-chatu8-settings-section">
             <h3>姿势详细参数</h3>
@@ -448,6 +466,13 @@
                 </select>
             </div>
             <div class="st-chatu8-field-col">
+                <label for="pose_bareTrigger">裸词触发</label>
+                <label style="display: flex; gap: 8px; align-items: center; cursor: pointer;">
+                    <input type="checkbox" id="pose_bareTrigger" class="st-chatu8-checkbox" />
+                    <span>开启后，该姿势名作为完整标签出现在生图提示词里时自动触发</span>
+                </label>
+            </div>
+            <div class="st-chatu8-field-col">
                 <label for="pose_prompt">提示词片段</label>
                 <textarea id="pose_prompt" class="st-chatu8-textarea" rows="4"></textarea>
                 <div id="pose_prompt_tokens" class="st-chatu8-token-display">当前占用: 0 | 总占用: 0</div>
@@ -460,7 +485,7 @@
             <h3>姿势触发测试</h3>
             <div class="st-chatu8-field-col">
                 <label for="pose_test_input">触发词测试</label>
-                <textarea id="pose_test_input" class="st-chatu8-textarea" rows="4" placeholder="输入 $pose:后入$ 或含 pose 字段的 JSON 标记，例如：${&quot;name&quot;:&quot;高恩&quot;,&quot;angle&quot;:&quot;from front&quot;,&quot;upperBody&quot;:&quot;nsfw&quot;,&quot;lowerBody&quot;:&quot;nsfw&quot;,&quot;pose&quot;:&quot;后入&quot;}"></textarea>
+                <textarea id="pose_test_input" class="st-chatu8-textarea" rows="4" placeholder="三种写法：$pose:后入$；含 pose 的 JSON，例如：${&quot;name&quot;:&quot;高恩&quot;,&quot;angle&quot;:&quot;from front&quot;,&quot;upperBody&quot;:&quot;nsfw&quot;,&quot;lowerBody&quot;:&quot;nsfw&quot;,&quot;pose&quot;:&quot;后入&quot;}；裸词：后入（需开启裸词触发）"></textarea>
             </div>
             <div class="st-chatu8-field" style="margin-top: 10px;">
                 <button class="st-chatu8-btn" id="pose_test" style="width: 100%;">

@@ -28757,6 +28757,75 @@ function normalizeCharacterEnablePreset(preset = {}) {
   preset.mediaSchemaVersion = CHARACTER_CONFIG_SCHEMA_VERSION;
   return preset;
 }
+// 姿势包结构 helpers（v3.2.15）：posePresets: { 包名: { nameCN, nameEN, poses: { 姿势名: { nameCN, nameEN, prompt, isNSFW, bareTrigger } } } }
+function normalizePoseItem(item, itemKey) {
+  if (!item || typeof item !== "object") return null;
+  if (typeof item.nameCN !== "string") item.nameCN = itemKey || "";
+  if (typeof item.nameEN !== "string") item.nameEN = "";
+  if (typeof item.prompt !== "string") item.prompt = "";
+  if (typeof item.isNSFW !== "boolean") item.isNSFW = false;
+  if (typeof item.bareTrigger !== "boolean") item.bareTrigger = item.isNSFW === true;
+  return item;
+}
+function normalizePosePack(pack, packKey) {
+  if (!pack || typeof pack !== "object") return null;
+  if (typeof pack.nameCN !== "string") pack.nameCN = packKey || "";
+  if (typeof pack.nameEN !== "string") pack.nameEN = "";
+  if (!pack.poses || typeof pack.poses !== "object" || Array.isArray(pack.poses)) pack.poses = {};
+  for (const [itemKey, item] of Object.entries(pack.poses)) {
+    const normalized = normalizePoseItem(item, itemKey);
+    if (!normalized) delete pack.poses[itemKey];
+    else pack.poses[itemKey] = normalized;
+  }
+  return pack;
+}
+function normalizePosePresets(posePresets) {
+  if (!posePresets || typeof posePresets !== "object" || Array.isArray(posePresets)) return {};
+  // 扁平旧结构（值自带顶层 prompt 字符串）收进「默认」包；新结构的值没有顶层 prompt
+  const flatPoses = {};
+  for (const [key, preset] of Object.entries(posePresets)) {
+    if (!preset || typeof preset !== "object") {
+      delete posePresets[key];
+    } else if (typeof preset.prompt === "string") {
+      flatPoses[key] = preset;
+      delete posePresets[key];
+    }
+  }
+  if (Object.keys(flatPoses).length > 0) {
+    if (!posePresets["默认"] || typeof posePresets["默认"] !== "object") {
+      posePresets["默认"] = { nameCN: "默认", nameEN: "", poses: {} };
+    }
+    const defaultPack = posePresets["默认"];
+    if (!defaultPack.poses || typeof defaultPack.poses !== "object" || Array.isArray(defaultPack.poses)) defaultPack.poses = {};
+    for (const [key, preset] of Object.entries(flatPoses)) {
+      if (defaultPack.poses[key]) continue;
+      const item = {
+        nameCN: typeof preset.nameCN === "string" ? preset.nameCN : key,
+        nameEN: typeof preset.nameEN === "string" ? preset.nameEN : "",
+        prompt: preset.prompt || "",
+        isNSFW: preset.isNSFW === true
+      };
+      item.bareTrigger = typeof preset.bareTrigger === "boolean" ? preset.bareTrigger : item.isNSFW;
+      defaultPack.poses[key] = item;
+    }
+  }
+  for (const [key, pack] of Object.entries(posePresets)) {
+    if (!normalizePosePack(pack, key)) delete posePresets[key];
+  }
+  return posePresets;
+}
+function collectAllPoseItems(posePresets) {
+  const items = [];
+  if (!posePresets || typeof posePresets !== "object") return items;
+  for (const [packId, pack] of Object.entries(posePresets)) {
+    if (!pack || typeof pack !== "object" || !pack.poses || typeof pack.poses !== "object") continue;
+    for (const [itemId, item] of Object.entries(pack.poses)) {
+      if (!item || typeof item !== "object") continue;
+      items.push({ packId, itemId, item });
+    }
+  }
+  return items;
+}
 function migrateCharacterSettings(settings3 = {}) {
   if (!settings3 || typeof settings3 !== "object") return settings3;
   if (Array.isArray(settings3.characterPresets)) {
@@ -28801,19 +28870,8 @@ function migrateCharacterSettings(settings3 = {}) {
       }
     }
   }
-  if (!settings3.posePresets || typeof settings3.posePresets !== "object" || Array.isArray(settings3.posePresets)) {
-    settings3.posePresets = {};
-  }
-  for (const [key, preset] of Object.entries(settings3.posePresets)) {
-    if (!preset || typeof preset !== "object") {
-      delete settings3.posePresets[key];
-    } else {
-      if (typeof preset.nameCN !== "string") preset.nameCN = key;
-      if (typeof preset.nameEN !== "string") preset.nameEN = "";
-      if (typeof preset.prompt !== "string") preset.prompt = "";
-      if (typeof preset.isNSFW !== "boolean") preset.isNSFW = false;
-    }
-  }
+  settings3.posePresets = normalizePosePresets(settings3.posePresets);
+  if (typeof settings3.poseItemId !== "string") settings3.poseItemId = "";
   settings3.characterConfigSchemaVersion = CHARACTER_CONFIG_SCHEMA_VERSION;
   return settings3;
 }
@@ -28886,6 +28944,7 @@ var init_character_config = __esm({
       // 姿势预设（键为中文名，与角色/服装预设一致；全局可用，不绑角色）
       posePresets: {},
       posePresetId: "",
+      poseItemId: "",
       // 角色启用预设
       characterEnablePresets: {
         "\u9ED8\u8BA4\u542F\u7528\u5217\u8868": {
@@ -31860,6 +31919,9 @@ function setupPoseControls(container) {
   container.find("#pose_import").on("click", importPosePreset);
   container.find("#pose_delete").on("click", deletePosePreset);
   container.find("#pose_test").on("click", testPoseTrigger);
+  container.find("#pose_item_id").on("change", loadPoseItem);
+  container.find("#pose_item_new").on("click", createNewPoseItem);
+  container.find("#pose_item_delete").on("click", deletePoseItem);
   bindPoseFieldListeners();
   loadPosePreset();
 }
@@ -31883,19 +31945,26 @@ function loadPosePreset() {
   const newPresetId = select.value;
   const currentPresetId = settings3.posePresetId;
   if (currentPresetId && currentPresetId !== newPresetId) {
-    const currentPreset = settings3.posePresets[currentPresetId] || {};
+    const currentPack = settings3.posePresets[currentPresetId] || {};
+    const currentItem = (currentPack.poses || {})[settings3.poseItemId] || {};
     const fields = ["nameCN", "nameEN", "prompt"];
     let isDirty = false;
     for (const field of fields) {
       const element = document.getElementById(`pose_${field}`);
-      if (element && element.value !== (currentPreset[field] || "")) {
+      if (element && element.value !== (currentItem[field] || "")) {
         isDirty = true;
         break;
       }
     }
     if (!isDirty) {
       const isNSFWElement = document.getElementById("pose_isNSFW");
-      if (isNSFWElement && isNSFWElement.value !== (currentPreset.isNSFW === true ? "nsfw" : "sfw")) {
+      if (isNSFWElement && isNSFWElement.value !== (currentItem.isNSFW === true ? "nsfw" : "sfw")) {
+        isDirty = true;
+      }
+    }
+    if (!isDirty) {
+      const bareTriggerElement = document.getElementById("pose_bareTrigger");
+      if (bareTriggerElement && bareTriggerElement.checked !== (currentItem.bareTrigger === true)) {
         isDirty = true;
       }
     }
@@ -31918,22 +31987,151 @@ function loadPosePreset() {
 }
 function loadPosePresetData(presetId) {
   const settings3 = extension_settings25[extensionName];
-  const preset = settings3.posePresets[presetId];
-  if (!preset) return;
+  const pack = settings3.posePresets[presetId];
+  if (!pack) {
+    settings3.poseItemId = "";
+    loadPoseItemList();
+    loadPoseItemData(presetId, "");
+    return;
+  }
+  const poses = pack.poses && typeof pack.poses === "object" ? pack.poses : {};
+  const itemKeys = Object.keys(poses);
+  if (!settings3.poseItemId || !poses[settings3.poseItemId]) {
+    settings3.poseItemId = itemKeys.length > 0 ? itemKeys[0] : "";
+  }
+  loadPoseItemList();
+  loadPoseItemData(presetId, settings3.poseItemId);
+}
+function loadPoseItemList() {
+  const settings3 = extension_settings25[extensionName];
+  const select = document.getElementById("pose_item_id");
+  if (!select) return;
+  const pack = settings3.posePresets[settings3.posePresetId];
+  const poses = pack && pack.poses && typeof pack.poses === "object" ? pack.poses : {};
+  select.innerHTML = "";
+  for (const itemName in poses) {
+    const option = document.createElement("option");
+    option.value = itemName;
+    option.textContent = itemName;
+    select.add(option);
+  }
+  select.value = settings3.poseItemId || "";
+}
+function loadPoseItem() {
+  const settings3 = extension_settings25[extensionName];
+  const select = document.getElementById("pose_item_id");
+  if (!select) return;
+  const newItemId = select.value;
+  const packId = settings3.posePresetId;
+  const pack = settings3.posePresets[packId] || {};
+  const currentItemId = settings3.poseItemId;
+  if (currentItemId && currentItemId !== newItemId) {
+    const currentItem = (pack.poses || {})[currentItemId] || {};
+    const fields = ["nameCN", "nameEN", "prompt"];
+    let isDirty = false;
+    for (const field of fields) {
+      const element = document.getElementById(`pose_${field}`);
+      if (element && element.value !== (currentItem[field] || "")) {
+        isDirty = true;
+        break;
+      }
+    }
+    if (!isDirty) {
+      const isNSFWElement = document.getElementById("pose_isNSFW");
+      if (isNSFWElement && isNSFWElement.value !== (currentItem.isNSFW === true ? "nsfw" : "sfw")) {
+        isDirty = true;
+      }
+    }
+    if (!isDirty) {
+      const bareTriggerElement = document.getElementById("pose_bareTrigger");
+      if (bareTriggerElement && bareTriggerElement.checked !== (currentItem.bareTrigger === true)) {
+        isDirty = true;
+      }
+    }
+    if (isDirty) {
+      stylishConfirm("您有未保存的姿势数据。要放弃这些更改并切换姿势吗？").then((confirmed) => {
+        if (confirmed) {
+          settings3.poseItemId = newItemId;
+          loadPoseItemData(packId, newItemId);
+          saveSettingsDebounced17();
+        } else {
+          select.value = currentItemId;
+        }
+      });
+      return;
+    }
+  }
+  settings3.poseItemId = newItemId;
+  loadPoseItemData(packId, newItemId);
+  saveSettingsDebounced17();
+}
+function loadPoseItemData(packId, itemId) {
+  const settings3 = extension_settings25[extensionName];
+  const pack = settings3.posePresets[packId];
+  const item = pack && pack.poses ? pack.poses[itemId] : null;
   const fields = ["nameCN", "nameEN", "prompt"];
   fields.forEach((field) => {
     const element = document.getElementById(`pose_${field}`);
     if (element) {
-      element.value = preset[field] || "";
+      element.value = item ? item[field] || "" : "";
       const warning = element.closest(".st-chatu8-field-col")?.querySelector(".st-chatu8-unsaved-warning");
       if (warning) $(warning).hide();
     }
   });
   const isNSFWElement = document.getElementById("pose_isNSFW");
   if (isNSFWElement) {
-    isNSFWElement.value = preset.isNSFW === true ? "nsfw" : "sfw";
+    isNSFWElement.value = item && item.isNSFW === true ? "nsfw" : "sfw";
+  }
+  const bareTriggerElement = document.getElementById("pose_bareTrigger");
+  if (bareTriggerElement) {
+    bareTriggerElement.checked = item ? item.bareTrigger === true : false;
   }
   debouncedUpdatePoseTokenCounts();
+}
+function createNewPoseItem() {
+  const settings3 = extension_settings25[extensionName];
+  const packId = settings3.posePresetId;
+  const pack = settings3.posePresets[packId];
+  if (!packId || !pack) {
+    alert("请先选择或新建一个姿势预设包。");
+    return;
+  }
+  stylInput("请输入新姿势的名称", "").then((result) => {
+    if (result && result.trim() !== "") {
+      const name = result.trim();
+      if (!pack.poses || typeof pack.poses !== "object") pack.poses = {};
+      if (pack.poses[name]) {
+        alert(`姿势 "${name}" 已存在，请使用其他名称。`);
+        return;
+      }
+      pack.poses[name] = { nameCN: name, nameEN: "", prompt: "", isNSFW: false, bareTrigger: false };
+      settings3.poseItemId = name;
+      saveSettingsDebounced17();
+      loadPoseItemList();
+      loadPoseItemData(packId, name);
+      toastr.success(`姿势 "${name}" 已创建。`);
+    }
+  });
+}
+function deletePoseItem() {
+  const settings3 = extension_settings25[extensionName];
+  const packId = settings3.posePresetId;
+  const pack = settings3.posePresets[packId];
+  const itemId = document.getElementById("pose_item_id")?.value || settings3.poseItemId;
+  if (!packId || !pack || !itemId || !pack.poses || !pack.poses[itemId]) {
+    alert("没有选中的姿势可删除。");
+    return;
+  }
+  stylishConfirm("是否确定删除该姿势").then((result) => {
+    if (result) {
+      delete pack.poses[itemId];
+      const remainingKeys = Object.keys(pack.poses);
+      settings3.poseItemId = remainingKeys.length > 0 ? remainingKeys[0] : "";
+      loadPoseItemList();
+      loadPoseItemData(packId, settings3.poseItemId);
+      saveSettingsDebounced17();
+    }
+  });
 }
 function updatePosePreset() {
   const settings3 = extension_settings25[extensionName];
@@ -31952,10 +32150,16 @@ function savePosePresetAs() {
   stylInput("请输入新姿势预设的名称", defaultName).then((result) => {
     if (result && result.trim() !== "") {
       const settings3 = extension_settings25[extensionName];
-      saveCurrentPoseData(result);
-      settings3.posePresetId = result;
+      const name = result.trim();
+      if (!settings3.posePresets[name] || typeof settings3.posePresets[name] !== "object") {
+        settings3.posePresets[name] = { nameCN: name, nameEN: "", poses: {} };
+      }
+      settings3.posePresetId = name;
+      settings3.poseItemId = "";
+      saveCurrentPoseData(name);
       loadPosePresetList();
-      alert(`姿势预设 "${result}" 已保存。`);
+      loadPosePresetData(name);
+      alert(`姿势预设 "${name}" 已保存。`);
     }
   });
 }
@@ -31966,22 +32170,23 @@ function createNewPosePreset() {
   stylInput("请输入新姿势预设的名称", defaultName).then((result) => {
     if (result && result.trim() !== "") {
       const settings3 = extension_settings25[extensionName];
-      if (settings3.posePresets[result]) {
-        alert(`姿势预设 "${result}" 已存在，请使用其他名称。`);
+      const name = result.trim();
+      if (settings3.posePresets[name]) {
+        alert(`姿势预设 "${name}" 已存在，请使用其他名称。`);
         return;
       }
       const emptyPreset = {
-        nameCN: "",
+        nameCN: name,
         nameEN: "",
-        prompt: "",
-        isNSFW: false
+        poses: {}
       };
-      settings3.posePresets[result] = emptyPreset;
-      settings3.posePresetId = result;
+      settings3.posePresets[name] = emptyPreset;
+      settings3.posePresetId = name;
+      settings3.poseItemId = "";
       saveSettingsDebounced17();
       loadPosePresetList();
-      loadPosePresetData(result);
-      toastr.success(`空白姿势预设 "${result}" 已创建。`);
+      loadPosePresetData(name);
+      toastr.success(`空白姿势预设 "${name}" 已创建。`);
     }
   });
 }
@@ -32016,21 +32221,42 @@ function renamePosePreset() {
 }
 function saveCurrentPoseData(presetId) {
   const settings3 = extension_settings25[extensionName];
-  const preset = {};
+  const pack = settings3.posePresets[presetId];
+  if (!pack || typeof pack !== "object") return;
+  if (!pack.poses || typeof pack.poses !== "object") pack.poses = {};
+  let itemId = settings3.poseItemId;
+  let createdNewItem = false;
+  if (!itemId || !pack.poses[itemId]) {
+    const nameCNElement = document.getElementById("pose_nameCN");
+    const fieldNameCN = nameCNElement ? (nameCNElement.value || "").trim() : "";
+    if (!fieldNameCN) return;
+    itemId = fieldNameCN;
+    settings3.poseItemId = itemId;
+    createdNewItem = true;
+  }
+  const item = pack.poses[itemId] || {};
   const fields = ["nameCN", "nameEN", "prompt"];
   fields.forEach((field) => {
     const element = document.getElementById(`pose_${field}`);
     if (element) {
-      preset[field] = element.value || "";
+      item[field] = element.value || "";
     }
   });
   const isNSFWElement = document.getElementById("pose_isNSFW");
   if (isNSFWElement) {
-    preset.isNSFW = isNSFWElement.value === "nsfw";
+    item.isNSFW = isNSFWElement.value === "nsfw";
   } else {
-    preset.isNSFW = (settings3.posePresets[presetId] || {}).isNSFW === true;
+    item.isNSFW = (pack.poses[itemId] || {}).isNSFW === true;
   }
-  settings3.posePresets[presetId] = preset;
+  const bareTriggerElement = document.getElementById("pose_bareTrigger");
+  if (bareTriggerElement) {
+    item.bareTrigger = bareTriggerElement.checked === true;
+  } else if (typeof item.bareTrigger !== "boolean") {
+    item.bareTrigger = item.isNSFW === true;
+  }
+  pack.poses[itemId] = normalizePoseItem(item, itemId) || item;
+  settings3.posePresets[presetId] = pack;
+  if (createdNewItem) loadPoseItemList();
   saveSettingsDebounced17();
 }
 function deletePosePreset() {
@@ -32045,6 +32271,7 @@ function deletePosePreset() {
       delete settings3.posePresets[presetId];
       const remainingKeys = Object.keys(settings3.posePresets);
       settings3.posePresetId = remainingKeys.length > 0 ? remainingKeys[0] : "";
+      settings3.poseItemId = "";
       loadPosePresetList();
       loadPosePreset();
       saveSettingsDebounced17();
@@ -32126,14 +32353,26 @@ function importPosePreset() {
             settings3.posePresets[key] = posesToImport[key];
           }
         }
+        settings3.posePresets = normalizePosePresets(settings3.posePresets);
         saveSettingsDebounced17();
         loadPosePresetList();
-        const firstImportedKey = Object.keys(posesToImport)[0];
-        if (firstImportedKey) {
-          settings3.posePresetId = firstImportedKey;
+        const importedKeys = Object.keys(posesToImport);
+        let firstImportedPackId = "";
+        for (const importedKey of importedKeys) {
+          if (settings3.posePresets[importedKey]) {
+            firstImportedPackId = importedKey;
+            break;
+          }
+        }
+        if (!firstImportedPackId && settings3.posePresets["默认"]) {
+          firstImportedPackId = "默认";
+        }
+        if (firstImportedPackId) {
+          settings3.posePresetId = firstImportedPackId;
+          settings3.poseItemId = "";
           const select = document.getElementById("pose_preset_id");
-          if (select) select.value = firstImportedKey;
-          loadPosePresetData(firstImportedKey);
+          if (select) select.value = firstImportedPackId;
+          loadPosePresetData(firstImportedPackId);
         }
         alert(`成功导入 ${Object.keys(posesToImport).length} 个姿势预设，其中 ${newPresetsCount} 个是全新的。`);
       } catch (err) {
@@ -32165,6 +32404,16 @@ function bindPoseFieldListeners() {
   const isNSFWElement = document.getElementById("pose_isNSFW");
   if (isNSFWElement) {
     $(isNSFWElement).on("change", function() {
+      const settings3 = extension_settings25[extensionName];
+      const presetName = settings3.posePresetId;
+      if (presetName && settings3.posePresets[presetName]) {
+        saveCurrentPoseData(presetName);
+      }
+    });
+  }
+  const bareTriggerElement = document.getElementById("pose_bareTrigger");
+  if (bareTriggerElement) {
+    $(bareTriggerElement).on("change", function() {
       const settings3 = extension_settings25[extensionName];
       const presetName = settings3.posePresetId;
       if (presetName && settings3.posePresets[presetName]) {
@@ -32218,15 +32467,29 @@ function inspectPosePromptTrigger(input) {
     extractedName = unwrappedInput.slice(5).trim();
     format = "pose";
   }
-  const normalizedName = normalizeName(extractedName);
   const defaultCharacterSettings2 = extension_settings25[extensionName] || {};
   const posePresets = defaultCharacterSettings2.posePresets || {};
-  const pose = extractedName ? findBestPoseMatch(normalizedName, posePresets, Object.keys(posePresets)) : null;
+  let pose = null;
+  if (extractedName) {
+    pose = findBestPoseMatch(normalizeName(extractedName), posePresets);
+  } else {
+    const isWrappedMarker = trimmedInput.startsWith("$") && trimmedInput.endsWith("$");
+    if (!isWrappedMarker) {
+      pose = findBarePoseMatch(normalizeName(trimmedInput), posePresets);
+      if (pose) {
+        extractedName = trimmedInput;
+        format = "bare";
+      }
+    }
+  }
+  const normalizedName = normalizeName(extractedName);
   let matchedPresetId = "";
+  let matchedPackId = "";
   if (pose) {
-    for (const id of Object.keys(posePresets)) {
-      if (posePresets[id] === pose) {
-        matchedPresetId = id;
+    for (const entry of collectAllPoseItems(posePresets)) {
+      if (entry.item === pose) {
+        matchedPackId = entry.packId;
+        matchedPresetId = entry.itemId;
         break;
       }
     }
@@ -32237,6 +32500,7 @@ function inspectPosePromptTrigger(input) {
     normalizedName,
     matchedDisplayName: pose?.nameCN || pose?.nameEN || "",
     matchedPresetId,
+    matchedPackId,
     format,
     prompt: pose?.prompt || ""
   };
@@ -32261,6 +32525,7 @@ function testPoseTrigger() {
   const formatLabelMap = {
     "pose": "独立姿势标记（$pose:xxx$）",
     "json-pose": "JSON 角色标记（含 pose 字段）",
+    "bare": "裸词触发（姿势名作完整标签）",
     "plain": "纯文本",
     "invalid": "无效输入"
   };
@@ -32269,7 +32534,7 @@ function testPoseTrigger() {
   html += `<strong>姿势匹配：</strong>${r.matched ? '<span style="color: #28a745;">已命中姿势预设</span>' : '<span style="color: #dc3545;">未命中姿势预设</span>'}`;
   html += `<br><strong>格式：</strong>${escapeTestHtml(formatLabelMap[r.format] || "未知")}`;
   html += `<br><strong>提取姿势名：</strong>${escapeTestHtml(r.extractedName || "（无）")}`;
-  html += `<br><strong>命中预设：</strong>${escapeTestHtml(r.matchedPresetId || "（无）")}`;
+  html += `<br><strong>命中预设：</strong>${escapeTestHtml(r.matchedPackId ? r.matchedPackId + " / " + (r.matchedPresetId || "") : r.matchedPresetId || "（无）")}`;
   html += "</div>";
   if (r.matched) {
     html += `<div style="margin-bottom: 10px;"><strong>姿势片段：</strong><div style="word-break: break-all;">${escapeTestHtml(r.prompt)}</div></div>`;
@@ -35898,6 +36163,7 @@ function importCharacterPreset() {
             settings3.posePresets[key] = posesToImport[key];
           }
         }
+        settings3.posePresets = normalizePosePresets(settings3.posePresets);
         saveSettingsDebounced22();
         loadCharacterPresetList();
         loadPosePresetList();
@@ -37363,11 +37629,50 @@ function findBestOutfitMatch(inputName, outfitPresets, enabledOutfits, allOutfit
   }
   return null;
 }
-function collectPoseCandidates(inputName, posePresets, poseIds) {
+function matchBarePoseName(normalizedInput, item) {
+  if (!item || item.bareTrigger !== true) return false;
+  const names = [];
+  if (item.nameCN) names.push(...item.nameCN.split("|"));
+  if (item.nameEN) names.push(...item.nameEN.split("|"));
+  for (const rawName of names) {
+    const name = normalizeName(rawName);
+    if (!name) continue;
+    if (normalizedInput === name || normalizedInput === name + " style") return true;
+  }
+  return false;
+}
+function findBarePoseMatch(normalizedInput, posePresets) {
+  if (!normalizedInput) return null;
+  for (const { item } of collectAllPoseItems(posePresets)) {
+    if (matchBarePoseName(normalizedInput, item)) return item;
+  }
+  return null;
+}
+function replaceBarePoseTriggers(prompt2, posePresets, alreadyUsed) {
+  if (!prompt2 || typeof prompt2 !== "string") return prompt2;
+  const items = collectAllPoseItems(posePresets);
+  if (items.length === 0) return prompt2;
+  // 标记分支已插入过的姿势不再由裸词重复插入（每个姿势每段提示词只换一次）
+  const replacedItems = new Set(alreadyUsed || []);
+  const segments = prompt2.split(",");
+  return segments.map((segment) => {
+    const normalized = normalizeName(segment);
+    if (!normalized) return segment;
+    for (const { item } of items) {
+      if (replacedItems.has(item)) continue;
+      if (typeof item.prompt !== "string" || !item.prompt.trim()) continue;
+      if (matchBarePoseName(normalized, item)) {
+        replacedItems.add(item);
+        const m = segment.match(/^(\s*)(.*?)(\s*)$/);
+        return m ? m[1] + item.prompt + m[3] : item.prompt;
+      }
+    }
+    return segment;
+  }).join(",");
+}
+function collectPoseCandidates(inputName, posePresets) {
   const candidates = [];
-  for (const poseId of poseIds) {
-    const pose = posePresets[poseId];
-    if (!pose) continue;
+  for (const { item: pose } of collectAllPoseItems(posePresets)) {
     if (pose.nameEN) {
       const names = pose.nameEN.split("|");
       for (const name of names) {
@@ -37403,11 +37708,11 @@ function collectPoseCandidates(inputName, posePresets, poseIds) {
   }
   return candidates;
 }
-function findBestPoseMatch(inputName, posePresets, allPoseIds) {
+function findBestPoseMatch(inputName, posePresets) {
   if (!inputName || typeof inputName !== "string") {
     return null;
   }
-  const candidates = collectPoseCandidates(inputName, posePresets, allPoseIds);
+  const candidates = collectPoseCandidates(inputName, posePresets);
   if (candidates.length > 0) {
     const bestMatch = candidates.reduce(
       (best, current) => current.score > best.score ? current : best
@@ -37496,6 +37801,7 @@ function processCharacterPrompt(prompt2) {
     }
     return { isJson: false };
   };
+  const usedPoses = new Set();
   const processedPrompt = prompt2.replace(/\$([^$]+)\$/g, (match, content) => {
     const trimmedContent = content.trim();
     const jsonData = parseJsonFormat(trimmedContent);
@@ -37540,8 +37846,9 @@ function processCharacterPrompt(prompt2) {
             }
           }
           if (jsonData.pose) {
-            const pose = findBestPoseMatch(normalizeName(jsonData.pose), posePresets, Object.keys(posePresets));
+            const pose = findBestPoseMatch(normalizeName(jsonData.pose), posePresets);
             if (pose && pose.prompt) {
+              usedPoses.add(pose);
               replacement += (replacement ? ", " : "") + pose.prompt;
               console.log("[CharacterPrompt] JSON Character pose replacement:", pose.prompt);
             }
@@ -37580,8 +37887,9 @@ function processCharacterPrompt(prompt2) {
     }
     if (trimmedContent.toLowerCase().startsWith("pose:")) {
       const poseName = trimmedContent.slice(5).trim();
-      const pose = findBestPoseMatch(normalizeName(poseName), posePresets, Object.keys(posePresets));
+      const pose = findBestPoseMatch(normalizeName(poseName), posePresets);
       if (pose && pose.prompt) {
+        usedPoses.add(pose);
         console.log("[CharacterPrompt] Pose replacement result:", pose.prompt);
         return pose.prompt;
       }
@@ -37682,6 +37990,7 @@ function processCharacterPrompt(prompt2) {
     return match;
   });
   let finalPrompt = processedPrompt.replace(/\r?\n/g, ", ");
+  finalPrompt = replaceBarePoseTriggers(finalPrompt, posePresets, usedPoses);
   return finalPrompt.replace(/, \s*,/g, ",").replace(/,+/g, ",").replace(/^, |, $/g, "").trim();
 }
 function collectNegativeToGlobal(negative) {
@@ -37723,6 +38032,7 @@ function processMultiCharacterPrompt(prompt2) {
         console.log(`[CharacterPrompt] \u5904\u7406 ${promptKey}:`, prompt_data[promptKey]);
         const negatives = [];
         let sharedIsFromBehind = false;
+        const usedPoses = new Set();
         const replacedPrompt = prompt_data[promptKey].replace(/\$([^$]+)\$/g, (match, content) => {
           const trimmedContent = content.trim();
           const parseJsonFormat = (content2) => {
@@ -37788,8 +38098,9 @@ function processMultiCharacterPrompt(prompt2) {
                 }
               }
               if (jsonData.pose) {
-                const pose = findBestPoseMatch(normalizeName(jsonData.pose), posePresets, Object.keys(posePresets));
+                const pose = findBestPoseMatch(normalizeName(jsonData.pose), posePresets);
                 if (pose && pose.prompt) {
+                  usedPoses.add(pose);
                   replacement += (replacement ? ", " : "") + pose.prompt;
                   console.log("[CharacterPrompt] JSON Character pose replacement (multi-char mode):", pose.prompt);
                 }
@@ -37824,8 +38135,9 @@ function processMultiCharacterPrompt(prompt2) {
           } else {
             if (trimmedContent.toLowerCase().startsWith("pose:")) {
               const poseName = trimmedContent.slice(5).trim();
-              const pose = findBestPoseMatch(normalizeName(poseName), posePresets, Object.keys(posePresets));
+              const pose = findBestPoseMatch(normalizeName(poseName), posePresets);
               if (pose && pose.prompt) {
+                usedPoses.add(pose);
                 console.log("[CharacterPrompt] Pose replacement result (multi-char mode):", pose.prompt);
                 return pose.prompt;
               }
@@ -37923,7 +38235,7 @@ function processMultiCharacterPrompt(prompt2) {
           }
           return match;
         });
-        prompt_data[promptKey] = replacedPrompt;
+        prompt_data[promptKey] = replaceBarePoseTriggers(replacedPrompt, posePresets, usedPoses);
         if (negatives.length > 0) {
           const negativesStr = negatives.join(", ");
           if (prompt_data[ucKey]) {
@@ -40412,6 +40724,9 @@ function ensureCharacterSettings() {
   }
   if (!settings3.posePresetId) {
     settings3.posePresetId = defaultCharacterSettings.posePresetId;
+  }
+  if (typeof settings3.poseItemId !== "string") {
+    settings3.poseItemId = defaultCharacterSettings.poseItemId;
   }
   if (!settings3.characterAI) {
     settings3.characterAI = JSON.parse(JSON.stringify(defaultCharacterSettings.characterAI));
