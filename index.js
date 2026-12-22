@@ -28884,81 +28884,8 @@ var init_character_config = __esm({
       },
       outfitPresetId: "\u9ED8\u8BA4\u670D\u88C5",
       // 姿势预设（键为中文名，与角色/服装预设一致；全局可用，不绑角色）
-      posePresets: {
-        "颜面骑乘": {
-          nameCN: "颜面骑乘",
-          nameEN: "facesitting",
-          prompt: "sitting_on_face, woman sitting astride man's face, man lying on his back, woman positioned above man's head, woman facing forward, man lying beneath woman, oral, cunnilingus, licking pussy",
-          isNSFW: true
-        },
-        "后入": {
-          nameCN: "后入",
-          nameEN: "doggy",
-          prompt: "doggystyle, woman on all fours, woman kneeling with hands supporting her upper body, man positioned behind woman, both facing the same direction, arched back, hips raised, thrusting, insertion, hands on hips, ass up",
-          isNSFW: true
-        },
-        "传教士": {
-          nameCN: "传教士",
-          nameEN: "missionary",
-          prompt: "missionary, woman lying on her back, man positioned above woman, face to face, woman looking up at man, woman's legs raised and positioned around man's waist, man kneeling between woman's legs, thrusting, insertion, legs on boy waist",
-          isNSFW: true
-        },
-        "女上": {
-          nameCN: "女上",
-          nameEN: "cowgirl",
-          prompt: "cowgirl_position, woman sitting astride man, woman facing man, woman positioned on top, man lying on his back, face to face, woman riding position, man supporting woman's hips, riding, bouncing, grinding, thrusting, hands on hips",
-          isNSFW: true
-        },
-        "反向女上": {
-          nameCN: "反向女上",
-          nameEN: "reverse cowgirl",
-          prompt: "reverse_cowgirl_position, woman sitting astride man, woman facing away from man, woman's back toward man's face, woman positioned on top, man lying on his back, reverse riding position, man supporting woman's hips, riding, bouncing, thrusting, hands on hips",
-          isNSFW: true
-        },
-        "站立（NSFW）": {
-          nameCN: "站立（NSFW）",
-          nameEN: "standing sex",
-          prompt: "standing_sex, man standing upright, woman standing upright facing man, face to face, both characters standing, woman positioned in front of man, man supporting woman's waist, woman's arms around man's shoulders, thrusting, insertion, hands on waist",
-          isNSFW: true
-        },
-        "69": {
-          nameCN: "69",
-          nameEN: "69",
-          prompt: "69, two characters lying in opposite directions, mutual oral position, one character positioned above the other, both characters facing opposite directions, head-to-crotch alignment, bodies arranged in a 69 position, mutual oral, cunnilingus, fellatio",
-          isNSFW: true
-        },
-        "站立": {
-          nameCN: "站立",
-          nameEN: "standing",
-          prompt: "standing, upright posture",
-          isNSFW: false
-        },
-        "坐": {
-          nameCN: "坐",
-          nameEN: "sitting",
-          prompt: "sitting, seated",
-          isNSFW: false
-        },
-        "躺": {
-          nameCN: "躺",
-          nameEN: "lying down",
-          prompt: "lying down, lying on bed",
-          isNSFW: false
-        },
-        "走路": {
-          nameCN: "走路",
-          nameEN: "walking together",
-          prompt: "walking together, side by side",
-          isNSFW: false
-        },
-        "牵手": {
-          nameCN: "牵手",
-          nameEN: "holding hands",
-          prompt: "holding hands, walking together, smiling at each other",
-          isNSFW: false
-        }
-      },
-      posePresetId: "站立",
+      posePresets: {},
+      posePresetId: "",
       // 角色启用预设
       characterEnablePresets: {
         "\u9ED8\u8BA4\u542F\u7528\u5217\u8868": {
