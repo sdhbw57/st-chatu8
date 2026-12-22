@@ -28801,6 +28801,19 @@ function migrateCharacterSettings(settings3 = {}) {
       }
     }
   }
+  if (!settings3.posePresets || typeof settings3.posePresets !== "object" || Array.isArray(settings3.posePresets)) {
+    settings3.posePresets = {};
+  }
+  for (const [key, preset] of Object.entries(settings3.posePresets)) {
+    if (!preset || typeof preset !== "object") {
+      delete settings3.posePresets[key];
+    } else {
+      if (typeof preset.nameCN !== "string") preset.nameCN = key;
+      if (typeof preset.nameEN !== "string") preset.nameEN = "";
+      if (typeof preset.prompt !== "string") preset.prompt = "";
+      if (typeof preset.isNSFW !== "boolean") preset.isNSFW = false;
+    }
+  }
   settings3.characterConfigSchemaVersion = CHARACTER_CONFIG_SCHEMA_VERSION;
   return settings3;
 }
@@ -28870,6 +28883,82 @@ var init_character_config = __esm({
         }
       },
       outfitPresetId: "\u9ED8\u8BA4\u670D\u88C5",
+      // 姿势预设（键为中文名，与角色/服装预设一致；全局可用，不绑角色）
+      posePresets: {
+        "颜面骑乘": {
+          nameCN: "颜面骑乘",
+          nameEN: "facesitting",
+          prompt: "sitting_on_face, woman sitting astride man's face, man lying on his back, woman positioned above man's head, woman facing forward, man lying beneath woman, oral, cunnilingus, licking pussy",
+          isNSFW: true
+        },
+        "后入": {
+          nameCN: "后入",
+          nameEN: "doggy",
+          prompt: "doggystyle, woman on all fours, woman kneeling with hands supporting her upper body, man positioned behind woman, both facing the same direction, arched back, hips raised, thrusting, insertion, hands on hips, ass up",
+          isNSFW: true
+        },
+        "传教士": {
+          nameCN: "传教士",
+          nameEN: "missionary",
+          prompt: "missionary, woman lying on her back, man positioned above woman, face to face, woman looking up at man, woman's legs raised and positioned around man's waist, man kneeling between woman's legs, thrusting, insertion, legs on boy waist",
+          isNSFW: true
+        },
+        "女上": {
+          nameCN: "女上",
+          nameEN: "cowgirl",
+          prompt: "cowgirl_position, woman sitting astride man, woman facing man, woman positioned on top, man lying on his back, face to face, woman riding position, man supporting woman's hips, riding, bouncing, grinding, thrusting, hands on hips",
+          isNSFW: true
+        },
+        "反向女上": {
+          nameCN: "反向女上",
+          nameEN: "reverse cowgirl",
+          prompt: "reverse_cowgirl_position, woman sitting astride man, woman facing away from man, woman's back toward man's face, woman positioned on top, man lying on his back, reverse riding position, man supporting woman's hips, riding, bouncing, thrusting, hands on hips",
+          isNSFW: true
+        },
+        "站立（NSFW）": {
+          nameCN: "站立（NSFW）",
+          nameEN: "standing sex",
+          prompt: "standing_sex, man standing upright, woman standing upright facing man, face to face, both characters standing, woman positioned in front of man, man supporting woman's waist, woman's arms around man's shoulders, thrusting, insertion, hands on waist",
+          isNSFW: true
+        },
+        "69": {
+          nameCN: "69",
+          nameEN: "69",
+          prompt: "69, two characters lying in opposite directions, mutual oral position, one character positioned above the other, both characters facing opposite directions, head-to-crotch alignment, bodies arranged in a 69 position, mutual oral, cunnilingus, fellatio",
+          isNSFW: true
+        },
+        "站立": {
+          nameCN: "站立",
+          nameEN: "standing",
+          prompt: "standing, upright posture",
+          isNSFW: false
+        },
+        "坐": {
+          nameCN: "坐",
+          nameEN: "sitting",
+          prompt: "sitting, seated",
+          isNSFW: false
+        },
+        "躺": {
+          nameCN: "躺",
+          nameEN: "lying down",
+          prompt: "lying down, lying on bed",
+          isNSFW: false
+        },
+        "走路": {
+          nameCN: "走路",
+          nameEN: "walking together",
+          prompt: "walking together, side by side",
+          isNSFW: false
+        },
+        "牵手": {
+          nameCN: "牵手",
+          nameEN: "holding hands",
+          prompt: "holding hands, walking together, smiling at each other",
+          isNSFW: false
+        }
+      },
+      posePresetId: "站立",
       // 角色启用预设
       characterEnablePresets: {
         "\u9ED8\u8BA4\u542F\u7528\u5217\u8868": {
@@ -31831,6 +31920,437 @@ function handleOutfitVisualSelect() {
     }
   });
 }
+function setupPoseControls(container) {
+  const settings3 = extension_settings25[extensionName];
+  loadPosePresetList();
+  container.find("#pose_preset_id").on("change", loadPosePreset);
+  container.find("#pose_new").on("click", createNewPosePreset);
+  container.find("#pose_rename").on("click", renamePosePreset);
+  container.find("#pose_update").on("click", updatePosePreset);
+  container.find("#pose_save_as").on("click", savePosePresetAs);
+  container.find("#pose_export").on("click", exportPosePreset);
+  container.find("#pose_export_all").on("click", exportAllPosePresets);
+  container.find("#pose_import").on("click", importPosePreset);
+  container.find("#pose_delete").on("click", deletePosePreset);
+  container.find("#pose_test").on("click", testPoseTrigger);
+  bindPoseFieldListeners();
+  loadPosePreset();
+}
+function loadPosePresetList() {
+  const settings3 = extension_settings25[extensionName];
+  const select = document.getElementById("pose_preset_id");
+  if (!select) return;
+  select.innerHTML = "";
+  for (const presetName in settings3.posePresets) {
+    const option = document.createElement("option");
+    option.value = presetName;
+    option.textContent = presetName;
+    select.add(option);
+  }
+  select.value = settings3.posePresetId;
+}
+function loadPosePreset() {
+  const settings3 = extension_settings25[extensionName];
+  const select = document.getElementById("pose_preset_id");
+  if (!select) return;
+  const newPresetId = select.value;
+  const currentPresetId = settings3.posePresetId;
+  if (currentPresetId && currentPresetId !== newPresetId) {
+    const currentPreset = settings3.posePresets[currentPresetId] || {};
+    const fields = ["nameCN", "nameEN", "prompt"];
+    let isDirty = false;
+    for (const field of fields) {
+      const element = document.getElementById(`pose_${field}`);
+      if (element && element.value !== (currentPreset[field] || "")) {
+        isDirty = true;
+        break;
+      }
+    }
+    if (!isDirty) {
+      const isNSFWElement = document.getElementById("pose_isNSFW");
+      if (isNSFWElement && isNSFWElement.value !== (currentPreset.isNSFW === true ? "nsfw" : "sfw")) {
+        isDirty = true;
+      }
+    }
+    if (isDirty) {
+      stylishConfirm("您有未保存的姿势数据。要放弃这些更改并切换预设吗？").then((confirmed) => {
+        if (confirmed) {
+          settings3.posePresetId = newPresetId;
+          loadPosePresetData(newPresetId);
+          saveSettingsDebounced17();
+        } else {
+          select.value = currentPresetId;
+        }
+      });
+      return;
+    }
+  }
+  settings3.posePresetId = newPresetId;
+  loadPosePresetData(newPresetId);
+  saveSettingsDebounced17();
+}
+function loadPosePresetData(presetId) {
+  const settings3 = extension_settings25[extensionName];
+  const preset = settings3.posePresets[presetId];
+  if (!preset) return;
+  const fields = ["nameCN", "nameEN", "prompt"];
+  fields.forEach((field) => {
+    const element = document.getElementById(`pose_${field}`);
+    if (element) {
+      element.value = preset[field] || "";
+      const warning = element.closest(".st-chatu8-field-col")?.querySelector(".st-chatu8-unsaved-warning");
+      if (warning) $(warning).hide();
+    }
+  });
+  const isNSFWElement = document.getElementById("pose_isNSFW");
+  if (isNSFWElement) {
+    isNSFWElement.value = preset.isNSFW === true ? "nsfw" : "sfw";
+  }
+  debouncedUpdatePoseTokenCounts();
+}
+function updatePosePreset() {
+  const settings3 = extension_settings25[extensionName];
+  const presetId = settings3.posePresetId;
+  if (!presetId || !settings3.posePresets[presetId]) {
+    toastr.warning('没有活动的姿势预设可保存。请先"另存为"一个新预设。');
+    return;
+  }
+  saveCurrentPoseData(presetId);
+  toastr.success(`姿势预设 "${presetId}" 已保存`);
+}
+function savePosePresetAs() {
+  const stContext = getContext7();
+  const cardPrefix = stContext?.name2 ? `[${stContext.name2}]` : "";
+  const defaultName = cardPrefix || "";
+  stylInput("请输入新姿势预设的名称", defaultName).then((result) => {
+    if (result && result.trim() !== "") {
+      const settings3 = extension_settings25[extensionName];
+      saveCurrentPoseData(result);
+      settings3.posePresetId = result;
+      loadPosePresetList();
+      alert(`姿势预设 "${result}" 已保存。`);
+    }
+  });
+}
+function createNewPosePreset() {
+  const stContext = getContext7();
+  const cardPrefix = stContext?.name2 ? `[${stContext.name2}]` : "";
+  const defaultName = cardPrefix || "";
+  stylInput("请输入新姿势预设的名称", defaultName).then((result) => {
+    if (result && result.trim() !== "") {
+      const settings3 = extension_settings25[extensionName];
+      if (settings3.posePresets[result]) {
+        alert(`姿势预设 "${result}" 已存在，请使用其他名称。`);
+        return;
+      }
+      const emptyPreset = {
+        nameCN: "",
+        nameEN: "",
+        prompt: "",
+        isNSFW: false
+      };
+      settings3.posePresets[result] = emptyPreset;
+      settings3.posePresetId = result;
+      saveSettingsDebounced17();
+      loadPosePresetList();
+      loadPosePresetData(result);
+      toastr.success(`空白姿势预设 "${result}" 已创建。`);
+    }
+  });
+}
+function renamePosePreset() {
+  const settings3 = extension_settings25[extensionName];
+  const currentName = settings3.posePresetId;
+  if (!currentName || !settings3.posePresets[currentName]) {
+    alert("没有活动的姿势预设可重命名。");
+    return;
+  }
+  stylInput("请输入新的姿势预设名称", currentName).then((newName) => {
+    if (newName && newName.trim() !== "" && newName !== currentName) {
+      if (settings3.posePresets[newName]) {
+        alert("该名称已存在，请换一个名称。");
+        return;
+      }
+      settings3.posePresets[newName] = settings3.posePresets[currentName];
+      delete settings3.posePresets[currentName];
+      settings3.posePresetId = newName;
+      saveSettingsDebounced17();
+      loadPosePresetList();
+      try {
+        if (typeof window.loadSilterTavernChatu8Settings === "function") {
+          window.loadSilterTavernChatu8Settings();
+        }
+      } catch (error) {
+        console.warn("Failed to refresh UI after renaming preset:", error);
+      }
+      toastr.success(`姿势预设已重命名为 "${newName}"`);
+    }
+  });
+}
+function saveCurrentPoseData(presetId) {
+  const settings3 = extension_settings25[extensionName];
+  const preset = {};
+  const fields = ["nameCN", "nameEN", "prompt"];
+  fields.forEach((field) => {
+    const element = document.getElementById(`pose_${field}`);
+    if (element) {
+      preset[field] = element.value || "";
+    }
+  });
+  const isNSFWElement = document.getElementById("pose_isNSFW");
+  if (isNSFWElement) {
+    preset.isNSFW = isNSFWElement.value === "nsfw";
+  } else {
+    preset.isNSFW = (settings3.posePresets[presetId] || {}).isNSFW === true;
+  }
+  settings3.posePresets[presetId] = preset;
+  saveSettingsDebounced17();
+}
+function deletePosePreset() {
+  const settings3 = extension_settings25[extensionName];
+  const presetId = document.getElementById("pose_preset_id")?.value;
+  if (!presetId || !settings3.posePresets[presetId]) {
+    alert("没有选中的姿势预设可删除。");
+    return;
+  }
+  stylishConfirm("是否确定删除该姿势预设").then((result) => {
+    if (result) {
+      delete settings3.posePresets[presetId];
+      const remainingKeys = Object.keys(settings3.posePresets);
+      settings3.posePresetId = remainingKeys.length > 0 ? remainingKeys[0] : "";
+      loadPosePresetList();
+      loadPosePreset();
+      saveSettingsDebounced17();
+    }
+  });
+}
+async function exportPosePreset() {
+  const settings3 = extension_settings25[extensionName];
+  const presetId = settings3.posePresetId;
+  const preset = settings3.posePresets[presetId];
+  if (!preset) {
+    alert("没有选中的姿势预设可导出。");
+    return;
+  }
+  let dataToExport = {
+    poses: { [presetId]: preset }
+  };
+  dataToExport = await encryptExportData(dataToExport);
+  const dataStr = JSON.stringify(dataToExport, null, 2);
+  const blob = new Blob([dataStr], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `st-chatu8-姿势-${presetId}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+async function exportAllPosePresets() {
+  const settings3 = extension_settings25[extensionName];
+  if (!settings3.posePresets || Object.keys(settings3.posePresets).length === 0) {
+    alert("没有姿势预设可导出。");
+    return;
+  }
+  let dataToExport = {
+    poses: settings3.posePresets
+  };
+  dataToExport = await encryptExportData(dataToExport);
+  const dataStr = JSON.stringify(dataToExport, null, 2);
+  const blob = new Blob([dataStr], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "st-chatu8-姿势-全部.json";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+function importPosePreset() {
+  const settings3 = extension_settings25[extensionName];
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".json";
+  input.onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (readerEvent) => {
+      try {
+        let importedData = JSON.parse(readerEvent.target.result);
+        importedData = decryptImportData(importedData);
+        let posesToImport = {};
+        if (importedData.poses) {
+          posesToImport = importedData.poses;
+        } else {
+          posesToImport = importedData;
+        }
+        if (!settings3.posePresets) {
+          settings3.posePresets = {};
+        }
+        let newPresetsCount = 0;
+        for (const key in posesToImport) {
+          if (posesToImport.hasOwnProperty(key)) {
+            if (!settings3.posePresets.hasOwnProperty(key)) {
+              newPresetsCount++;
+            }
+            settings3.posePresets[key] = posesToImport[key];
+          }
+        }
+        saveSettingsDebounced17();
+        loadPosePresetList();
+        const firstImportedKey = Object.keys(posesToImport)[0];
+        if (firstImportedKey) {
+          settings3.posePresetId = firstImportedKey;
+          const select = document.getElementById("pose_preset_id");
+          if (select) select.value = firstImportedKey;
+          loadPosePresetData(firstImportedKey);
+        }
+        alert(`成功导入 ${Object.keys(posesToImport).length} 个姿势预设，其中 ${newPresetsCount} 个是全新的。`);
+      } catch (err) {
+        alert("导入失败，请确保文件是正确的JSON格式。\n错误信息: " + err.message);
+        console.error("Error importing pose presets:", err);
+      }
+    };
+    reader.readAsText(file);
+  };
+  input.click();
+}
+function bindPoseFieldListeners() {
+  const fields = ["nameCN", "nameEN", "prompt"];
+  fields.forEach((field) => {
+    const element = document.getElementById(`pose_${field}`);
+    if (element) {
+      $(element).on("input", function() {
+        const settings3 = extension_settings25[extensionName];
+        const presetName = settings3.posePresetId;
+        const warning = $(this).closest(".st-chatu8-field-col").find(".st-chatu8-unsaved-warning");
+        $(warning).hide();
+        if (presetName && settings3.posePresets[presetName]) {
+          saveCurrentPoseData(presetName);
+        }
+      });
+      $(element).on("input", debouncedUpdatePoseTokenCounts);
+    }
+  });
+  const isNSFWElement = document.getElementById("pose_isNSFW");
+  if (isNSFWElement) {
+    $(isNSFWElement).on("change", function() {
+      const settings3 = extension_settings25[extensionName];
+      const presetName = settings3.posePresetId;
+      if (presetName && settings3.posePresets[presetName]) {
+        saveCurrentPoseData(presetName);
+      }
+    });
+  }
+}
+async function updatePoseTokenCounts() {
+  const element = document.getElementById("pose_prompt");
+  let count = 0;
+  if (element) {
+    count = await calculateNovelAITokens(element.value || "");
+  }
+  const display = document.getElementById("pose_prompt_tokens");
+  if (display) {
+    display.textContent = `当前占用: ${count} | 总占用: ${count}`;
+  }
+}
+function debouncedUpdatePoseTokenCounts() {
+  clearTimeout(poseTokenCalcTimeout);
+  poseTokenCalcTimeout = setTimeout(updatePoseTokenCounts, 300);
+}
+function inspectPosePromptTrigger(input) {
+  if (!input || typeof input !== "string") {
+    return {
+      matched: false,
+      extractedName: "",
+      normalizedName: "",
+      matchedDisplayName: "",
+      matchedPresetId: "",
+      format: "invalid",
+      prompt: ""
+    };
+  }
+  const trimmedInput = input.trim();
+  const unwrappedInput = trimmedInput.startsWith("$") && trimmedInput.endsWith("$") ? trimmedInput.slice(1, -1).trim() : trimmedInput;
+  let extractedName = "";
+  let format = "plain";
+  try {
+    if (unwrappedInput.startsWith("{") && unwrappedInput.endsWith("}")) {
+      const parsed = JSON.parse(unwrappedInput);
+      if (parsed.pose) {
+        extractedName = String(parsed.pose);
+        format = "json-pose";
+      }
+    }
+  } catch (error) {
+  }
+  if (!extractedName && unwrappedInput.toLowerCase().startsWith("pose:")) {
+    extractedName = unwrappedInput.slice(5).trim();
+    format = "pose";
+  }
+  const normalizedName = normalizeName(extractedName);
+  const defaultCharacterSettings2 = extension_settings25[extensionName] || {};
+  const posePresets = defaultCharacterSettings2.posePresets || {};
+  const pose = extractedName ? findBestPoseMatch(normalizedName, posePresets, Object.keys(posePresets)) : null;
+  let matchedPresetId = "";
+  if (pose) {
+    for (const id of Object.keys(posePresets)) {
+      if (posePresets[id] === pose) {
+        matchedPresetId = id;
+        break;
+      }
+    }
+  }
+  return {
+    matched: Boolean(pose),
+    extractedName,
+    normalizedName,
+    matchedDisplayName: pose?.nameCN || pose?.nameEN || "",
+    matchedPresetId,
+    format,
+    prompt: pose?.prompt || ""
+  };
+}
+function testPoseTrigger() {
+  const input = document.getElementById("pose_test_input");
+  const resultDiv = document.getElementById("pose_test_result");
+  const contentDiv = document.getElementById("pose_test_content");
+  if (!input || !resultDiv || !contentDiv) return;
+  const rawInput = input.value.trim();
+  if (!rawInput) {
+    alert("请先输入要测试的触发词");
+    return;
+  }
+  const r = inspectPosePromptTrigger(rawInput);
+  let replaced = "";
+  try {
+    replaced = processCharacterPrompt(rawInput);
+  } catch (error) {
+    replaced = "执行替换时出错：" + (error?.message || String(error));
+  }
+  const formatLabelMap = {
+    "pose": "独立姿势标记（$pose:xxx$）",
+    "json-pose": "JSON 角色标记（含 pose 字段）",
+    "plain": "纯文本",
+    "invalid": "无效输入"
+  };
+  let html = "";
+  html += '<div style="margin-bottom: 10px;">';
+  html += `<strong>姿势匹配：</strong>${r.matched ? '<span style="color: #28a745;">已命中姿势预设</span>' : '<span style="color: #dc3545;">未命中姿势预设</span>'}`;
+  html += `<br><strong>格式：</strong>${escapeTestHtml(formatLabelMap[r.format] || "未知")}`;
+  html += `<br><strong>提取姿势名：</strong>${escapeTestHtml(r.extractedName || "（无）")}`;
+  html += `<br><strong>命中预设：</strong>${escapeTestHtml(r.matchedPresetId || "（无）")}`;
+  html += "</div>";
+  if (r.matched) {
+    html += `<div style="margin-bottom: 10px;"><strong>姿势片段：</strong><div style="word-break: break-all;">${escapeTestHtml(r.prompt)}</div></div>`;
+  }
+  html += `<div><strong>完整替换结果：</strong><div style="word-break: break-all;">${escapeTestHtml(replaced)}</div></div>`;
+  contentDiv.innerHTML = html;
+  resultDiv.style.display = "block";
+}
 function bindOutfitFieldListeners() {
   const fields = ["nameCN", "nameEN", "upperBody", "upperBodyBack", "fullBody", "fullBodyBack"];
   fields.forEach((field) => {
@@ -32614,7 +33134,7 @@ async function showOutfitImageViewer(imageIds, initialIndex) {
   });
   await loadImage2(currentIndex);
 }
-var activeOutfitPhotoRequests, outfitTokenCalcTimeout;
+var activeOutfitPhotoRequests, outfitTokenCalcTimeout, poseTokenCalcTimeout;
 var init_outfitPreset = __esm({
   "utils/settings/character/outfitPreset.js"() {
     init_config();
@@ -35240,7 +35760,8 @@ async function exportAllCharacterPresets() {
     charOutfits.forEach((outfitName) => allOutfits.add(outfitName));
   }
   let dataToExport = {
-    characters: settings3.characterPresets
+    characters: settings3.characterPresets,
+    poses: settings3.posePresets
   };
   if (allOutfits.size > 0) {
     const outfitArray = Array.from(allOutfits);
@@ -35332,11 +35853,13 @@ function importCharacterPreset() {
         importedData = decryptImportData(importedData);
         let charactersToImport = {};
         let outfitsToImport = {};
+        let posesToImport = {};
         let imagesToImport = importedData.images || {};
         let audioToImport = importedData.audio || {};
         if (importedData.characters) {
           charactersToImport = importedData.characters;
           outfitsToImport = importedData.outfits || {};
+          posesToImport = importedData.poses || {};
         } else {
           charactersToImport = importedData;
         }
@@ -35436,8 +35959,21 @@ function importCharacterPreset() {
             }
           }
         }
+        if (!settings3.posePresets) {
+          settings3.posePresets = {};
+        }
+        let newPosesCount = 0;
+        for (const key in posesToImport) {
+          if (posesToImport.hasOwnProperty(key)) {
+            if (!settings3.posePresets.hasOwnProperty(key)) {
+              newPosesCount++;
+            }
+            settings3.posePresets[key] = posesToImport[key];
+          }
+        }
         saveSettingsDebounced22();
         loadCharacterPresetList();
+        loadPosePresetList();
         if (importOutfits) {
           loadOutfitPresetList();
         }
@@ -35452,6 +35988,10 @@ function importCharacterPreset() {
         if (importOutfits) {
           message += `
 \u540C\u65F6\u5BFC\u5165 ${Object.keys(outfitsToImport).length} \u4E2A\u670D\u88C5\u9884\u8BBE\uFF0C\u5176\u4E2D ${newOutfitsCount} \u4E2A\u662F\u5168\u65B0\u7684\u3002`;
+        }
+        if (Object.keys(posesToImport).length > 0) {
+          message += `
+同时导入 ${Object.keys(posesToImport).length} 个姿势预设，其中 ${newPosesCount} 个是全新的。`;
         }
         if (importedImagesCount > 0) {
           message += `
@@ -36896,6 +37436,65 @@ function findBestOutfitMatch(inputName, outfitPresets, enabledOutfits, allOutfit
   }
   return null;
 }
+function collectPoseCandidates(inputName, posePresets, poseIds) {
+  const candidates = [];
+  for (const poseId of poseIds) {
+    const pose = posePresets[poseId];
+    if (!pose) continue;
+    if (pose.nameEN) {
+      const names = pose.nameEN.split("|");
+      for (const name of names) {
+        const trimmedName = name.trim();
+        if (!trimmedName) continue;
+        const normalizedName = normalizeName(trimmedName);
+        const score = calculateMatchScore(inputName, normalizedName);
+        if (score > 0) {
+          candidates.push({
+            preset: pose,
+            score,
+            matchedName: trimmedName
+          });
+        }
+      }
+    }
+    if (pose.nameCN) {
+      const names = pose.nameCN.split("|");
+      for (const name of names) {
+        const trimmedName = name.trim();
+        if (!trimmedName) continue;
+        const normalizedName = normalizeName(trimmedName);
+        const score = calculateMatchScore(inputName, normalizedName);
+        if (score > 0) {
+          candidates.push({
+            preset: pose,
+            score,
+            matchedName: trimmedName
+          });
+        }
+      }
+    }
+  }
+  return candidates;
+}
+function findBestPoseMatch(inputName, posePresets, allPoseIds) {
+  if (!inputName || typeof inputName !== "string") {
+    return null;
+  }
+  const candidates = collectPoseCandidates(inputName, posePresets, allPoseIds);
+  if (candidates.length > 0) {
+    const bestMatch = candidates.reduce(
+      (best, current) => current.score > best.score ? current : best
+    );
+    console.log(
+      "[CharacterPrompt] Best pose match from all presets (fallback):",
+      bestMatch.matchedName,
+      "with score:",
+      bestMatch.score
+    );
+    return bestMatch.preset;
+  }
+  return null;
+}
 function processCharacterPrompt(prompt2) {
   if (!prompt2 || typeof prompt2 !== "string") {
     return prompt2;
@@ -36911,6 +37510,7 @@ function processCharacterPrompt(prompt2) {
   console.log("[CharacterPrompt] Processing prompt:", prompt2);
   const characterPresets = defaultCharacterSettings2.characterPresets || {};
   const outfitPresets = defaultCharacterSettings2.outfitPresets || {};
+  const posePresets = defaultCharacterSettings2.posePresets || {};
   const characterEnablePresetId = defaultCharacterSettings2.characterEnablePresetId;
   const characterCommonPresetId = defaultCharacterSettings2.characterCommonPresetId;
   const outfitEnablePresetId = defaultCharacterSettings2.outfitEnablePresetId;
@@ -36958,8 +37558,10 @@ function processCharacterPrompt(prompt2) {
             angle: parsed.angle || "",
             upperBody: parsed.upperBody || "hidden",
             // hidden 表示不处理
-            lowerBody: parsed.lowerBody || "hidden"
+            lowerBody: parsed.lowerBody || "hidden",
             // hidden 表示不处理
+            pose: parsed.pose || ""
+            // 姿势名（可选），如 "后入"
           };
         }
       }
@@ -37010,6 +37612,13 @@ function processCharacterPrompt(prompt2) {
               if (field) replacement += (replacement ? ", " : "") + field;
             }
           }
+          if (jsonData.pose) {
+            const pose = findBestPoseMatch(normalizeName(jsonData.pose), posePresets, Object.keys(posePresets));
+            if (pose && pose.prompt) {
+              replacement += (replacement ? ", " : "") + pose.prompt;
+              console.log("[CharacterPrompt] JSON Character pose replacement:", pose.prompt);
+            }
+          }
           if (character.negative) {
             collectNegativeToGlobal(character.negative);
           }
@@ -37041,6 +37650,15 @@ function processCharacterPrompt(prompt2) {
         }
         return match;
       }
+    }
+    if (trimmedContent.toLowerCase().startsWith("pose:")) {
+      const poseName = trimmedContent.slice(5).trim();
+      const pose = findBestPoseMatch(normalizeName(poseName), posePresets, Object.keys(posePresets));
+      if (pose && pose.prompt) {
+        console.log("[CharacterPrompt] Pose replacement result:", pose.prompt);
+        return pose.prompt;
+      }
+      return match;
     }
     const characterFormats = [
       { pattern: "-sfw-upperbody-sfw-lowerbody", upper: "sfw", lower: "sfw" },
@@ -37161,6 +37779,7 @@ function processMultiCharacterPrompt(prompt2) {
     const defaultCharacterSettings2 = extension_settings31[extensionName];
     const characterPresets = defaultCharacterSettings2.characterPresets || {};
     const outfitPresets = defaultCharacterSettings2.outfitPresets || {};
+  const posePresets = defaultCharacterSettings2.posePresets || {};
     const characterEnablePresetId = defaultCharacterSettings2.characterEnablePresetId;
     const characterCommonPresetId = defaultCharacterSettings2.characterCommonPresetId;
     const outfitEnablePresetId = defaultCharacterSettings2.outfitEnablePresetId;
@@ -37190,7 +37809,8 @@ function processMultiCharacterPrompt(prompt2) {
                     name: parsed.name,
                     angle: parsed.angle || "",
                     upperBody: parsed.upperBody || "hidden",
-                    lowerBody: parsed.lowerBody || "hidden"
+                    lowerBody: parsed.lowerBody || "hidden",
+                    pose: parsed.pose || ""
                   };
                 }
               }
@@ -37240,6 +37860,13 @@ function processMultiCharacterPrompt(prompt2) {
                   if (field) replacement += (replacement ? ", " : "") + field;
                 }
               }
+              if (jsonData.pose) {
+                const pose = findBestPoseMatch(normalizeName(jsonData.pose), posePresets, Object.keys(posePresets));
+                if (pose && pose.prompt) {
+                  replacement += (replacement ? ", " : "") + pose.prompt;
+                  console.log("[CharacterPrompt] JSON Character pose replacement (multi-char mode):", pose.prompt);
+                }
+              }
               return replacement;
             }
           } else if (jsonData.isJson && !jsonData.hasAngle) {
@@ -37268,6 +37895,15 @@ function processMultiCharacterPrompt(prompt2) {
             }
             return match;
           } else {
+            if (trimmedContent.toLowerCase().startsWith("pose:")) {
+              const poseName = trimmedContent.slice(5).trim();
+              const pose = findBestPoseMatch(normalizeName(poseName), posePresets, Object.keys(posePresets));
+              if (pose && pose.prompt) {
+                console.log("[CharacterPrompt] Pose replacement result (multi-char mode):", pose.prompt);
+                return pose.prompt;
+              }
+              return match;
+            }
             const characterFormats = [
               { pattern: "-sfw-upperbody-sfw-lowerbody", upper: "sfw", lower: "sfw" },
               { pattern: "-sfw-upperbody-nsfw-lowerbody", upper: "sfw", lower: "nsfw" },
@@ -39793,6 +40429,7 @@ function initCharacterSettings(container) {
     setupSubNavigation(container);
     setupCharacterControls(container);
     setupOutfitControls(container);
+    setupPoseControls(container);
     setupCharacterEnableControls(container);
     setupOutfitEnableControls(container);
     setupCharacterCommonControls(container);
@@ -39811,6 +40448,8 @@ function refreshCharacterSettings(container) {
   loadCharacterPreset();
   loadOutfitPresetList();
   loadOutfitPreset();
+  loadPosePresetList();
+  loadPosePreset();
   loadCharacterEnablePresetList();
   loadCharacterEnablePreset();
   loadCharacterSelector();
@@ -39840,6 +40479,12 @@ function ensureCharacterSettings() {
   }
   if (!settings3.outfitPresetId) {
     settings3.outfitPresetId = defaultCharacterSettings.outfitPresetId;
+  }
+  if (!settings3.posePresets) {
+    settings3.posePresets = JSON.parse(JSON.stringify(defaultCharacterSettings.posePresets));
+  }
+  if (!settings3.posePresetId) {
+    settings3.posePresetId = defaultCharacterSettings.posePresetId;
   }
   if (!settings3.characterAI) {
     settings3.characterAI = JSON.parse(JSON.stringify(defaultCharacterSettings.characterAI));

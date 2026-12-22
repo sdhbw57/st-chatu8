@@ -3,6 +3,7 @@
     <div class="st-chatu8-sub-nav">
         <a href="#" class="st-chatu8-sub-nav-link active" data-sub-tab="ch-sub-tab-character-settings">角色设定</a>
         <a href="#" class="st-chatu8-sub-nav-link" data-sub-tab="ch-sub-tab-outfit-settings">服装管理</a>
+        <a href="#" class="st-chatu8-sub-nav-link" data-sub-tab="ch-sub-tab-pose-settings">姿势管理</a>
         <a href="#" class="st-chatu8-sub-nav-link" data-sub-tab="ch-sub-tab-character-enable">角色启用管理</a>
         <a href="#" class="st-chatu8-sub-nav-link" data-sub-tab="ch-sub-tab-outfit-enable">启用通用服装列表</a>
         <a href="#" class="st-chatu8-sub-nav-link" data-sub-tab="ch-sub-tab-character-common">启用通用角色列表</a>
@@ -392,6 +393,83 @@
                 <button class="st-chatu8-btn" id="outfit_clear_details" style="flex: 1;">
                     <i class="fa-solid fa-trash-can"></i> 删除详细参数
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 姿势管理子页面 -->
+    <div id="ch-sub-tab-pose-settings" class="st-chatu8-sub-tab-content" style="display: none;">
+        <!-- 预设管理 -->
+        <div class="st-chatu8-settings-section">
+            <h3>姿势预设</h3>
+            <div class="st-chatu8-field">
+                <label for="pose_preset_id">当前预设</label>
+                <div class="st-chatu8-profile-controls">
+                    <select id="pose_preset_id" class="st-chatu8-select"></select>
+                    <div class="st-chatu8-preset-box-wrapper">
+                        <button type="button" class="st-chatu8-icon-btn st-chatu8-preset-box-btn" title="预设操作选项">
+                            <i class="fa-solid fa-cube"></i>
+                        </button>
+                        <div class="st-chatu8-preset-box-dropdown">
+                            <div class="st-chatu8-preset-box-title">姿势预设选项</div>
+                            <div class="st-chatu8-preset-box-grid">
+                                <button type="button" class="st-chatu8-preset-box-item" id="pose_new" title="新建"><i class="fa-solid fa-plus"></i><span>新建</span></button>
+                                <button type="button" class="st-chatu8-preset-box-item" id="pose_update" title="保存"><i class="fa-solid fa-save"></i><span>保存</span></button>
+                                <button type="button" class="st-chatu8-preset-box-item" id="pose_save_as" title="另存为"><i class="fa-solid fa-file-export"></i><span>另存为</span></button>
+                                <button type="button" class="st-chatu8-preset-box-item" id="pose_rename" title="重命名"><i class="fa-solid fa-pen"></i><span>重命名</span></button>
+                                <button type="button" class="st-chatu8-preset-box-item" id="pose_export" title="导出"><i class="fa-solid fa-upload"></i><span>导出</span></button>
+                                <button type="button" class="st-chatu8-preset-box-item" id="pose_export_all" title="导出全部"><i class="fa-solid fa-cloud-upload-alt"></i><span>导出全部</span></button>
+                                <button type="button" class="st-chatu8-preset-box-item" id="pose_import" title="导入"><i class="fa-solid fa-download"></i><span>导入</span></button>
+                                <button type="button" class="st-chatu8-preset-box-item danger" id="pose_delete" title="删除"><i class="fa-solid fa-trash"></i><span>删除</span></button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 姿势参数区 -->
+        <div class="st-chatu8-settings-section">
+            <h3>姿势详细参数</h3>
+
+            <div class="st-chatu8-field-col">
+                <label for="pose_nameCN">姿势中文名称</label>
+                <input type="text" id="pose_nameCN" class="st-chatu8-text-input" />
+            </div>
+            <div class="st-chatu8-field-col">
+                <label for="pose_nameEN">姿势英文名称</label>
+                <input type="text" id="pose_nameEN" class="st-chatu8-text-input" />
+            </div>
+            <div class="st-chatu8-field-col">
+                <label for="pose_isNSFW">类型</label>
+                <select id="pose_isNSFW" class="st-chatu8-select">
+                    <option value="sfw">SFW（日常）</option>
+                    <option value="nsfw">NSFW（成人）</option>
+                </select>
+            </div>
+            <div class="st-chatu8-field-col">
+                <label for="pose_prompt">提示词片段</label>
+                <textarea id="pose_prompt" class="st-chatu8-textarea" rows="4"></textarea>
+                <div id="pose_prompt_tokens" class="st-chatu8-token-display">当前占用: 0 | 总占用: 0</div>
+                <div id="pose_prompt-results" class="ch-autocomplete-results"></div>
+            </div>
+        </div>
+
+        <!-- 姿势触发测试 -->
+        <div class="st-chatu8-settings-section">
+            <h3>姿势触发测试</h3>
+            <div class="st-chatu8-field-col">
+                <label for="pose_test_input">触发词测试</label>
+                <textarea id="pose_test_input" class="st-chatu8-textarea" rows="4" placeholder="输入 $pose:后入$ 或含 pose 字段的 JSON 标记，例如：${&quot;name&quot;:&quot;高恩&quot;,&quot;angle&quot;:&quot;from front&quot;,&quot;upperBody&quot;:&quot;nsfw&quot;,&quot;lowerBody&quot;:&quot;nsfw&quot;,&quot;pose&quot;:&quot;后入&quot;}"></textarea>
+            </div>
+            <div class="st-chatu8-field" style="margin-top: 10px;">
+                <button class="st-chatu8-btn" id="pose_test" style="width: 100%;">
+                    <i class="fa-solid fa-vial"></i> 测试姿势触发
+                </button>
+            </div>
+            <div id="pose_test_result" class="st-chatu8-field-col" style="margin-top: 15px; display: none;">
+                <label>测试结果</label>
+                <div id="pose_test_content" style="padding: 10px; background: var(--SmartThemeBlurTintColor); border-radius: 5px; max-height: 240px; overflow-y: auto;"></div>
             </div>
         </div>
     </div>
