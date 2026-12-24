@@ -24763,8 +24763,8 @@ async function executeTypedLLMRequest(data, requestType, responseEventName, upda
         llmTaskControllers.set(taskId, controller);
       }
     }
+    const isAiAssistantRequest2 = String(id).startsWith("ai-assistant-") || String(id).length === 13;
     try {
-      const isAiAssistantRequest2 = String(id).startsWith("ai-assistant-") || String(id).length === 13;
       if (!isAiAssistantRequest2 && attempt === 0) {
         addLog(`===== LLM \u8BF7\u6C42\u5F00\u59CB (${typeName}) [${requestKey}] =====`);
         addLog(`\u8BF7\u6C42 ID: ${id}`);
@@ -25109,8 +25109,8 @@ async function executeDefaultLLMRequest(data, profileData, updateResultUI = null
         llmTaskControllers.set(taskId, controller);
       }
     }
+    const isAiAssistantRequest2 = String(id).startsWith("ai-assistant-") || String(id).length === 13;
     try {
-      const isAiAssistantRequest2 = String(id).startsWith("ai-assistant-") || String(id).length === 13;
       if (!isAiAssistantRequest2 && attempt === 0) {
         addLog(`===== LLM \u9ED8\u8BA4\u8BF7\u6C42\u5F00\u59CB [${requestKey}] =====`);
         addLog(`\u8BF7\u6C42 ID: ${id}`);
