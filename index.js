@@ -25031,7 +25031,7 @@ async function executeTypedLLMRequest(data, requestType, responseEventName, upda
         lastError = error;
         attempt++;
         console.warn(`[LLM Retry] ${typeName} \u5931\u8D25: ${error.message}\uFF0C\u5C06\u5728 2 \u79D2\u540E\u91CD\u8BD5 (${attempt}/${maxRetries})`);
-        if (!isAiAssistantRequest) {
+        if (!isAiAssistantRequest2) {
           addLog(`\u26A0\uFE0F \u8BF7\u6C42\u5931\u8D25: ${error.message}`);
         }
         continue;
@@ -25377,7 +25377,7 @@ async function executeDefaultLLMRequest(data, profileData, updateResultUI = null
         lastError = error;
         attempt++;
         console.warn(`[LLM Retry] \u5916\u90E8\u8BF7\u6C42\u5931\u8D25: ${error.message}\uFF0C\u5C06\u5728 2 \u79D2\u540E\u91CD\u8BD5 (${attempt}/${maxRetries})`);
-        if (!isAiAssistantRequest) {
+        if (!isAiAssistantRequest2) {
           addLog(`\u26A0\uFE0F \u8BF7\u6C42\u5931\u8D25: ${error.message}`);
         }
         continue;
