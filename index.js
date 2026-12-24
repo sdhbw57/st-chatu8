@@ -100781,6 +100781,14 @@ async function queryNovelaiQuota(settingsModal) {
     settingsModal.find("#novelaiAnlasTotal").text(totalAnlas.toLocaleString());
     settingsModal.find("#novelaiAnlasFixed").text(`\u5957\u9910: ${fixedAnlas.toLocaleString()}`);
     settingsModal.find("#novelaiAnlasPurchased").text(`\u5145\u503C: ${purchasedAnlas.toLocaleString()}`);
+    const v4Num = Number((data.platform || {}).v4);
+    const v4Section = settingsModal.find("#novelaiV4Section");
+    if (Number.isFinite(v4Num)) {
+      settingsModal.find("#novelaiV4Total").text(v4Num.toLocaleString());
+      v4Section.show();
+    } else {
+      v4Section.hide();
+    }
     quotaPanel.slideDown(250);
     if (typeof toastr !== "undefined") {
       toastr.success(`\u67E5\u8BE2\u6210\u529F\uFF1A${tierName}\uFF0CAnlas ${totalAnlas.toLocaleString()}`);
