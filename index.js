@@ -100712,6 +100712,7 @@ async function queryNovelaiQuota(settingsModal) {
     const otherSite = (settingsModal.find("#novelaiOtherSite").val() || "").trim();
     if (otherSite) {
       baseUrl = otherSite.replace(/\/+$/, "");
+      baseUrl = baseUrl.replace(/\/(ai\/generate-image|v1\/images\/generations)$/, "");
     }
   }
   checkBtn.addClass("is-loading").prop("disabled", true);
@@ -100796,7 +100797,8 @@ async function queryNovelaiQuota(settingsModal) {
   } catch (err) {
     console.error("[st-chatu8] \u67E5\u8BE2 NovelAI \u989D\u5EA6\u5931\u8D25:", err);
     if (typeof toastr !== "undefined") {
-      toastr.error(`\u67E5\u8BE2\u5931\u8D25: ${err.message}`);
+      const msg = err && err.name === "TypeError" ? "浏览器连不上这个站，请检查站点地址和网络后重试" : err.message;
+      toastr.error(`\u67E5\u8BE2\u5931\u8D25: ${msg}`);
     }
   } finally {
     checkBtn.removeClass("is-loading").prop("disabled", false);
